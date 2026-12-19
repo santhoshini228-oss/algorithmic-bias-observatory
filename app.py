@@ -14,23 +14,15 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
 
 from sklearn.metrics import (
-    accuracy_score,
-    precision_score,
-    recall_score,
-    f1_score,
-    confusion_matrix,
-    classification_report
+    accuracy_score, precision_score, recall_score,
+    f1_score, confusion_matrix, classification_report
 )
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import (
-    SimpleDocTemplate,
-    Paragraph,
-    Spacer,
-    Table,
-    TableStyle
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 )
 
 
@@ -142,6 +134,40 @@ def calculate_disparity(data):
 
 
 # ==================================================
+# MODEL PERFORMANCE FUNCTION
+# ==================================================
+
+def get_model_metrics(actual, predicted):
+
+    return {
+        "Accuracy (%)": round(
+            accuracy_score(actual, predicted) * 100, 2
+        ),
+        "Precision (%)": round(
+            precision_score(
+                actual, predicted,
+                pos_label=POSITIVE_LABEL,
+                zero_division=0
+            ) * 100, 2
+        ),
+        "Recall (%)": round(
+            recall_score(
+                actual, predicted,
+                pos_label=POSITIVE_LABEL,
+                zero_division=0
+            ) * 100, 2
+        ),
+        "F1 Score (%)": round(
+            f1_score(
+                actual, predicted,
+                pos_label=POSITIVE_LABEL,
+                zero_division=0
+            ) * 100, 2
+        )
+    }
+
+
+# ==================================================
 # PDF REPORT FUNCTION
 # ==================================================
 
@@ -156,10 +182,7 @@ def generate_pdf_report(
 
     buffer = BytesIO()
 
-    document = SimpleDocTemplate(
-        buffer,
-        pagesize=A4
-    )
+    document = SimpleDocTemplate(buffer, pagesize=A4)
 
     styles = getSampleStyleSheet()
 
@@ -193,10 +216,7 @@ def generate_pdf_report(
             clean_df.columns.tolist()
         ] + clean_df.astype(str).values.tolist()
 
-        table = Table(
-            table_data,
-            repeatRows=1
-        )
+        table = Table(table_data, repeatRows=1)
 
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
@@ -245,9 +265,7 @@ uploaded_file = st.file_uploader(
 )
 
 if uploaded_file is None:
-
     st.info("Please upload your adult.data file.")
-
     st.stop()
 
 
@@ -283,9 +301,7 @@ try:
     df.reset_index(drop=True, inplace=True)
 
     if df.empty or df["income"].nunique() < 2:
-
         st.error("Dataset does not contain valid income classes.")
-
         st.stop()
 
     st.success("Dataset loaded successfully!")
@@ -300,20 +316,12 @@ try:
     col1, col2, col3 = st.columns(3)
 
     col1.metric("Total Records", len(df))
-
     col2.metric("Total Features", len(df.columns))
-
-    col3.metric(
-        "Missing Values",
-        int(df.isnull().sum().sum())
-    )
+    col3.metric("Missing Values", int(df.isnull().sum().sum()))
 
     st.subheader("Dataset Preview")
 
-    st.dataframe(
-        df.head(10),
-        use_container_width=True
-    )
+    st.dataframe(df.head(10), use_container_width=True)
 
 
     # ==================================================
@@ -339,10 +347,7 @@ try:
         normalize="index"
     ) * 100
 
-    st.dataframe(
-        gender_income.round(2),
-        use_container_width=True
-    )
+    st.dataframe(gender_income.round(2), use_container_width=True)
 
     st.bar_chart(gender_income)
 
@@ -359,10 +364,7 @@ try:
         normalize="index"
     ) * 100
 
-    st.dataframe(
-        race_income.round(2),
-        use_container_width=True
-    )
+    st.dataframe(race_income.round(2), use_container_width=True)
 
     st.bar_chart(race_income)
 
@@ -402,9 +404,7 @@ try:
 
     st.header("7. Machine Learning Model")
 
-    X = df.drop(
-        columns=["income", "sex", "race"]
-    )
+    X = df.drop(columns=["income", "sex", "race"])
 
     y = df["income"]
 
@@ -418,13 +418,12 @@ try:
     )
 
     X_train = X.iloc[train_indices]
-
     X_test = X.iloc[test_indices]
 
     y_train = y.iloc[train_indices]
-
     y_test = y.iloc[test_indices]
 
+    audit_train = audit_data.iloc[train_indices].reset_index(drop=True)
     audit_test = audit_data.iloc[test_indices].reset_index(drop=True)
 
     numerical_features = X.select_dtypes(
@@ -470,40 +469,16 @@ try:
     # 7.1 MODEL PERFORMANCE
     # ==================================================
 
-    accuracy = accuracy_score(y_test, rf_predictions)
-
-    precision = precision_score(
-        y_test,
-        rf_predictions,
-        pos_label=POSITIVE_LABEL,
-        zero_division=0
-    )
-
-    recall = recall_score(
-        y_test,
-        rf_predictions,
-        pos_label=POSITIVE_LABEL,
-        zero_division=0
-    )
-
-    f1 = f1_score(
-        y_test,
-        rf_predictions,
-        pos_label=POSITIVE_LABEL,
-        zero_division=0
-    )
+    rf_metrics = get_model_metrics(y_test, rf_predictions)
 
     st.subheader("Random Forest Performance")
 
     c1, c2, c3, c4 = st.columns(4)
 
-    c1.metric("Accuracy", f"{accuracy * 100:.2f}%")
-
-    c2.metric("Precision", f"{precision * 100:.2f}%")
-
-    c3.metric("Recall", f"{recall * 100:.2f}%")
-
-    c4.metric("F1 Score", f"{f1 * 100:.2f}%")
+    c1.metric("Accuracy", f"{rf_metrics['Accuracy (%)']:.2f}%")
+    c2.metric("Precision", f"{rf_metrics['Precision (%)']:.2f}%")
+    c3.metric("Recall", f"{rf_metrics['Recall (%)']:.2f}%")
+    c4.metric("F1 Score", f"{rf_metrics['F1 Score (%)']:.2f}%")
 
 
     # ==================================================
@@ -554,17 +529,11 @@ try:
     st.header("8. Model Fairness Evaluation")
 
     gender_fairness_rf = calculate_fairness(
-        y_test,
-        rf_predictions,
-        audit_test["sex"],
-        "Random Forest"
+        y_test, rf_predictions, audit_test["sex"], "Random Forest"
     )
 
     race_fairness_rf = calculate_fairness(
-        y_test,
-        rf_predictions,
-        audit_test["race"],
-        "Random Forest"
+        y_test, rf_predictions, audit_test["race"], "Random Forest"
     )
 
     st.subheader("Gender Fairness")
@@ -614,7 +583,6 @@ try:
                 class_weight="balanced"
             ))
         ])
-
     }
 
     comparison_results = []
@@ -626,7 +594,6 @@ try:
         for model_name, current_model in models.items():
 
             if model_name != "Random Forest":
-
                 current_model.fit(X_train, y_train)
 
             model_predictions = current_model.predict(X_test)
@@ -634,40 +601,8 @@ try:
             model_predictions_by_name[model_name] = model_predictions
 
             comparison_results.append({
-
                 "Model": model_name,
-
-                "Accuracy (%)": round(
-                    accuracy_score(y_test, model_predictions) * 100, 2
-                ),
-
-                "Precision (%)": round(
-                    precision_score(
-                        y_test,
-                        model_predictions,
-                        pos_label=POSITIVE_LABEL,
-                        zero_division=0
-                    ) * 100, 2
-                ),
-
-                "Recall (%)": round(
-                    recall_score(
-                        y_test,
-                        model_predictions,
-                        pos_label=POSITIVE_LABEL,
-                        zero_division=0
-                    ) * 100, 2
-                ),
-
-                "F1 Score (%)": round(
-                    f1_score(
-                        y_test,
-                        model_predictions,
-                        pos_label=POSITIVE_LABEL,
-                        zero_division=0
-                    ) * 100, 2
-                )
-
+                **get_model_metrics(y_test, model_predictions)
             })
 
     comparison_df = pd.DataFrame(comparison_results)
@@ -701,16 +636,12 @@ try:
 
         gender_results.append(
             calculate_fairness(
-                y_test,
-                predictions,
-                audit_test["sex"],
-                model_name
+                y_test, predictions, audit_test["sex"], model_name
             )
         )
 
     gender_comparison_df = pd.concat(
-        gender_results,
-        ignore_index=True
+        gender_results, ignore_index=True
     )
 
     st.subheader("Gender-wise Fairness Table")
@@ -760,16 +691,12 @@ try:
 
         race_results.append(
             calculate_fairness(
-                y_test,
-                predictions,
-                audit_test["race"],
-                model_name
+                y_test, predictions, audit_test["race"], model_name
             )
         )
 
     race_comparison_df = pd.concat(
-        race_results,
-        ignore_index=True
+        race_results, ignore_index=True
     )
 
     st.subheader("Race-wise Fairness Table")
@@ -813,13 +740,9 @@ try:
 
     st.header("12. Fairness Disparity Comparison")
 
-    gender_disparity = calculate_disparity(
-        gender_comparison_df
-    )
+    gender_disparity = calculate_disparity(gender_comparison_df)
 
-    race_disparity = calculate_disparity(
-        race_comparison_df
-    )
+    race_disparity = calculate_disparity(race_comparison_df)
 
     st.subheader("Gender Fairness Disparity")
 
@@ -831,15 +754,11 @@ try:
 
     st.subheader("Gender Disparity Comparison Chart")
 
-    st.bar_chart(
-        gender_disparity.set_index("Model")
-    )
+    st.bar_chart(gender_disparity.set_index("Model"))
 
     st.subheader("Race Disparity Comparison Chart")
 
-    st.bar_chart(
-        race_disparity.set_index("Model")
-    )
+    st.bar_chart(race_disparity.set_index("Model"))
 
 
     # ==================================================
@@ -894,11 +813,8 @@ try:
     importance_values = rf_classifier.feature_importances_
 
     feature_importance_df = pd.DataFrame({
-
         "Feature": feature_names,
-
         "Importance (%)": importance_values * 100
-
     }).sort_values(
         "Importance (%)",
         ascending=False
@@ -910,10 +826,7 @@ try:
 
     st.subheader("Feature Importance Table")
 
-    st.dataframe(
-        feature_importance_df,
-        use_container_width=True
-    )
+    st.dataframe(feature_importance_df, use_container_width=True)
 
     st.subheader("Top 10 Important Features")
 
@@ -951,8 +864,450 @@ try:
         mime="application/pdf"
     )
 
+
+    # ==================================================
+    # 16. DATASET BIAS ANALYSIS
+    # ==================================================
+
+    st.header("16. Dataset Bias Analysis")
+
+    st.write(
+        "This section examines how records and income labels "
+        "are distributed across demographic groups."
+    )
+
+    st.subheader("Gender Group Representation")
+
+    gender_counts = df["sex"].value_counts(dropna=False)
+
+    gender_percentages = (
+        df["sex"].value_counts(normalize=True, dropna=False) * 100
+    )
+
+    gender_representation = pd.DataFrame({
+        "Records": gender_counts,
+        "Percentage (%)": gender_percentages.round(2)
+    })
+
+    st.dataframe(gender_representation)
+
+    st.bar_chart(gender_representation[["Records"]])
+
+    st.subheader("Race Group Representation")
+
+    race_counts = df["race"].value_counts(dropna=False)
+
+    race_percentages = (
+        df["race"].value_counts(normalize=True, dropna=False) * 100
+    )
+
+    race_representation = pd.DataFrame({
+        "Records": race_counts,
+        "Percentage (%)": race_percentages.round(2)
+    })
+
+    st.dataframe(race_representation)
+
+    st.bar_chart(race_representation[["Records"]])
+
+    st.subheader("Income Distribution by Gender")
+
+    st.dataframe(gender_income.round(2))
+
+    st.subheader("Income Distribution by Race")
+
+    st.dataframe(race_income.round(2))
+
+    st.info(
+        "A smaller group representation may make fairness estimates "
+        "less stable. Group size alone does not prove that a model is biased."
+    )
+
+
+    # ==================================================
+    # 17. ADVANCED DATA VISUALIZATION
+    # ==================================================
+
+    st.header("17. Advanced Data Visualization")
+
+    st.subheader("Age Distribution")
+
+    age_distribution = (
+        df["age"]
+        .dropna()
+        .value_counts()
+        .sort_index()
+    )
+
+    st.line_chart(age_distribution)
+
+    st.subheader("Hours Worked per Week")
+
+    hours_distribution = (
+        df["hours_per_week"]
+        .dropna()
+        .value_counts()
+        .sort_index()
+    )
+
+    st.line_chart(hours_distribution)
+
+    st.subheader("Income Distribution by Education")
+
+    education_income = pd.crosstab(
+        df["education"],
+        df["income"],
+        normalize="index"
+    ) * 100
+
+    st.dataframe(education_income.round(2))
+
+    st.bar_chart(education_income)
+
+    st.subheader("Income Distribution by Workclass")
+
+    workclass_income = pd.crosstab(
+        df["workclass"],
+        df["income"],
+        normalize="index"
+    ) * 100
+
+    st.dataframe(workclass_income.round(2))
+
+    st.bar_chart(workclass_income)
+
+    st.subheader("Model Accuracy and F1 Score")
+
+    st.bar_chart(
+        comparison_df.set_index("Model")[
+            ["Accuracy (%)", "F1 Score (%)"]
+        ]
+    )
+
+
+    # ==================================================
+    # 18. BIAS MITIGATION TECHNIQUE
+    # ==================================================
+
+    st.header("18. Bias Mitigation Technique")
+
+    st.write(
+        "This experiment applies group representation reweighting "
+        "to the training records. Protected attributes are used to "
+        "calculate training weights but are not model input features."
+    )
+
+    # Combine sex and race to create audit groups.
+    train_groups = (
+        audit_train["sex"].fillna("Missing").astype(str)
+        + " | "
+        + audit_train["race"].fillna("Missing").astype(str)
+    )
+
+    group_counts = train_groups.value_counts()
+
+    # Inverse square-root weighting reduces the influence
+    # of group size differences without extreme inverse weights.
+    sample_weights = train_groups.map(
+        lambda group: 1 / np.sqrt(group_counts[group])
+    ).to_numpy(dtype=float)
+
+    # Normalize weights so their average is 1.
+    sample_weights = sample_weights / sample_weights.mean()
+
+    st.subheader("Training Group Representation")
+
+    group_summary = pd.DataFrame({
+        "Records": group_counts,
+        "Training Weight": [
+            round(
+                sample_weights[train_groups.to_numpy() == group].mean(),
+                3
+            )
+            for group in group_counts.index
+        ]
+    })
+
+    st.dataframe(group_summary)
+
+    mitigated_model = Pipeline([
+        ("preprocessor", ColumnTransformer([
+            ("num", numerical_transformer, numerical_features),
+            ("cat", categorical_transformer, categorical_features)
+        ])),
+        ("classifier", RandomForestClassifier(
+            n_estimators=100,
+            random_state=42,
+            class_weight="balanced",
+            n_jobs=-1
+        ))
+    ])
+
+    with st.spinner("Training reweighted Random Forest..."):
+
+        mitigated_model.fit(
+            X_train,
+            y_train,
+            classifier__sample_weight=sample_weights
+        )
+
+        mitigated_predictions = mitigated_model.predict(X_test)
+
+    st.success("Reweighted model training completed.")
+
+    st.info(
+        "Reweighting is an experimental technique. It does not guarantee "
+        "fairness improvement and may affect model performance."
+    )
+
+
+    # ==================================================
+    # 19. BEFORE VS AFTER FAIRNESS COMPARISON
+    # ==================================================
+
+    st.header("19. Before vs After Fairness Comparison")
+
+    original_metrics = get_model_metrics(y_test, rf_predictions)
+
+    mitigated_metrics = get_model_metrics(
+        y_test,
+        mitigated_predictions
+    )
+
+    before_after_performance = pd.DataFrame([
+        {"Model": "Original Random Forest", **original_metrics},
+        {"Model": "Reweighted Random Forest", **mitigated_metrics}
+    ])
+
+    st.subheader("Performance Comparison")
+
+    st.dataframe(before_after_performance)
+
+    st.bar_chart(
+        before_after_performance.set_index("Model")[
+            ["Accuracy (%)", "Precision (%)", "Recall (%)", "F1 Score (%)"]
+        ]
+    )
+
+    original_gender_fairness = calculate_fairness(
+        y_test,
+        rf_predictions,
+        audit_test["sex"],
+        "Original Random Forest"
+    )
+
+    mitigated_gender_fairness = calculate_fairness(
+        y_test,
+        mitigated_predictions,
+        audit_test["sex"],
+        "Reweighted Random Forest"
+    )
+
+    original_race_fairness = calculate_fairness(
+        y_test,
+        rf_predictions,
+        audit_test["race"],
+        "Original Random Forest"
+    )
+
+    mitigated_race_fairness = calculate_fairness(
+        y_test,
+        mitigated_predictions,
+        audit_test["race"],
+        "Reweighted Random Forest"
+    )
+
+    gender_before_after = pd.concat([
+        original_gender_fairness,
+        mitigated_gender_fairness
+    ], ignore_index=True)
+
+    race_before_after = pd.concat([
+        original_race_fairness,
+        mitigated_race_fairness
+    ], ignore_index=True)
+
+    st.subheader("Gender Fairness Before and After")
+
+    st.dataframe(gender_before_after)
+
+    st.bar_chart(
+        gender_before_after.pivot(
+            index="Group",
+            columns="Model",
+            values="Positive Prediction Rate (%)"
+        )
+    )
+
+    st.subheader("Race Fairness Before and After")
+
+    st.dataframe(race_before_after)
+
+    st.bar_chart(
+        race_before_after.pivot(
+            index="Group",
+            columns="Model",
+            values="Positive Prediction Rate (%)"
+        )
+    )
+
+    gender_before_disparity = calculate_disparity(
+        original_gender_fairness
+    )
+
+    gender_after_disparity = calculate_disparity(
+        mitigated_gender_fairness
+    )
+
+    race_before_disparity = calculate_disparity(
+        original_race_fairness
+    )
+
+    race_after_disparity = calculate_disparity(
+        mitigated_race_fairness
+    )
+
+    gender_disparity_comparison = pd.concat([
+        gender_before_disparity,
+        gender_after_disparity
+    ], ignore_index=True)
+
+    race_disparity_comparison = pd.concat([
+        race_before_disparity,
+        race_after_disparity
+    ], ignore_index=True)
+
+    st.subheader("Gender Disparity Before and After")
+
+    st.dataframe(gender_disparity_comparison)
+
+    st.subheader("Race Disparity Before and After")
+
+    st.dataframe(race_disparity_comparison)
+
+    st.warning(
+        "A lower disparity in one metric does not automatically mean "
+        "the model is fair. Check all metrics and model performance together."
+    )
+
+
+    # ==================================================
+    # 20. FINAL PROFESSIONAL DASHBOARD
+    # ==================================================
+
+    st.header("20. Final Professional Dashboard")
+
+    st.subheader("Overall Model Performance")
+
+    best_model_row = comparison_df.loc[
+        comparison_df["F1 Score (%)"].idxmax()
+    ]
+
+    best_model_name = best_model_row["Model"]
+
+    dashboard_col1, dashboard_col2, dashboard_col3 = st.columns(3)
+
+    dashboard_col1.metric(
+        "Best F1 Model",
+        best_model_name
+    )
+
+    dashboard_col2.metric(
+        "Best F1 Score",
+        f"{best_model_row['F1 Score (%)']:.2f}%"
+    )
+
+    dashboard_col3.metric(
+        "Dataset Records",
+        len(df)
+    )
+
+    st.subheader("Model Performance Summary")
+
+    st.dataframe(comparison_df)
+
+    st.subheader("Fairness Summary")
+
+    st.write("Gender disparity across original models:")
+
+    st.dataframe(gender_disparity)
+
+    st.write("Race disparity across original models:")
+
+    st.dataframe(race_disparity)
+
+    st.subheader("Original and Reweighted Model Summary")
+
+    st.dataframe(before_after_performance)
+
+    st.subheader("Bias Indicators")
+
+    gender_gap = (
+        gender_fairness_rf["Positive Prediction Rate (%)"].max()
+        - gender_fairness_rf["Positive Prediction Rate (%)"].min()
+    )
+
+    race_gap = (
+        race_fairness_rf["Positive Prediction Rate (%)"].max()
+        - race_fairness_rf["Positive Prediction Rate (%)"].min()
+    )
+
+    final_col1, final_col2 = st.columns(2)
+
+    final_col1.metric(
+        "Random Forest Gender Prediction Rate Gap",
+        f"{gender_gap:.2f}%"
+    )
+
+    final_col2.metric(
+        "Random Forest Race Prediction Rate Gap",
+        f"{race_gap:.2f}%"
+    )
+
+    st.subheader("Final Project Observations")
+
+    st.write(
+        "1. The application analyses demographic representation "
+        "in the Adult Census Income dataset."
+    )
+
+    st.write(
+        "2. Three machine learning models are compared using "
+        "accuracy, precision, recall and F1 score."
+    )
+
+    st.write(
+        "3. Gender and race fairness metrics are calculated "
+        "using the held-out test data."
+    )
+
+    st.write(
+        "4. An experimental reweighting technique is compared "
+        "with the original Random Forest model."
+    )
+
+    st.write(
+        "5. Fairness and predictive performance should be considered "
+        "together when evaluating a machine learning system."
+    )
+
+    # Download final dashboard summary as CSV.
+    final_summary = pd.concat([
+        comparison_df,
+        before_after_performance
+    ], ignore_index=True)
+
+    final_csv = final_summary.to_csv(index=False).encode("utf-8")
+
+    st.download_button(
+        label="Download Final Dashboard Summary",
+        data=final_csv,
+        file_name="algorithmic_bias_final_summary.csv",
+        mime="text/csv"
+    )
+
     st.success(
-        "Algorithmic Bias Observatory analysis completed successfully!"
+        "Algorithmic Bias Observatory: Sections 1–20 completed!"
     )
 
 
