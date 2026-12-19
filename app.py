@@ -34,6 +34,335 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+import streamlit as st
+
+st.markdown("""
+<style>
+
+/* =========================================
+   PREMIUM DARK NAVY + PURPLE + CYAN THEME
+========================================= */
+
+.stApp {
+    background:
+        radial-gradient(ellipse at 10% 0%, rgba(124, 58, 237, 0.16), transparent 35%),
+        radial-gradient(ellipse at 90% 10%, rgba(6, 182, 212, 0.12), transparent 35%),
+        linear-gradient(135deg, #080B18 0%, #0D1225 50%, #111A35 100%);
+    color: #F1F5F9;
+}
+
+/* Main container */
+
+.block-container {
+    max-width: 1500px;
+    padding-top: 2rem;
+    padding-bottom: 4rem;
+}
+
+/* Headings */
+
+h1 {
+    color: #FFFFFF !important;
+    font-size: 2.5rem !important;
+    font-weight: 850 !important;
+    letter-spacing: -1.5px;
+}
+
+h2 {
+    color: #A78BFA !important;
+    font-weight: 750 !important;
+}
+
+h3 {
+    color: #67E8F9 !important;
+    font-weight: 700 !important;
+}
+
+/* Paragraphs */
+
+p, label, .stMarkdown {
+    color: #CBD5E1;
+}
+
+/* Sidebar */
+
+[data-testid="stSidebar"] {
+    background: linear-gradient(
+        180deg,
+        #0B1020 0%,
+        #11162B 55%,
+        #17132F 100%
+    );
+    border-right: 1px solid rgba(139, 92, 246, 0.25);
+}
+
+[data-testid="stSidebar"] * {
+    color: #DCE5F5;
+}
+
+/* Sidebar navigation */
+
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+    color: #A5B4FC;
+}
+
+/* Metric cards */
+
+[data-testid="stMetric"] {
+    background: linear-gradient(
+        145deg,
+        rgba(30, 41, 75, 0.95),
+        rgba(37, 31, 75, 0.95)
+    );
+
+    border: 1px solid rgba(139, 92, 246, 0.35);
+    border-radius: 18px;
+    padding: 22px;
+
+    box-shadow:
+        0 8px 30px rgba(0, 0, 0, 0.25),
+        0 0 15px rgba(124, 58, 237, 0.08);
+
+    transition: all 0.3s ease;
+}
+
+[data-testid="stMetric"]:hover {
+    border-color: #8B5CF6;
+    transform: translateY(-4px);
+    box-shadow: 0 10px 30px rgba(139, 92, 246, 0.2);
+}
+
+[data-testid="stMetricLabel"] {
+    color: #A5B4FC !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #67E8F9 !important;
+    font-size: 27px !important;
+    font-weight: 800 !important;
+}
+
+[data-testid="stMetricDelta"] {
+    color: #34D399 !important;
+}
+
+/* Buttons */
+
+.stButton button,
+.stDownloadButton button {
+    background: linear-gradient(
+        110deg,
+        #7C3AED 0%,
+        #6366F1 50%,
+        #0891B2 100%
+    );
+
+    color: white !important;
+    border: 1px solid rgba(167, 139, 250, 0.3);
+    border-radius: 12px;
+
+    padding: 11px 22px;
+    font-weight: 700;
+
+    box-shadow: 0 5px 20px rgba(99, 102, 241, 0.2);
+
+    transition: all 0.25s ease;
+}
+
+.stButton button:hover,
+.stDownloadButton button:hover {
+    background: linear-gradient(
+        110deg,
+        #9333EA,
+        #6366F1,
+        #06B6D4
+    );
+
+    border-color: #67E8F9;
+    box-shadow: 0 5px 25px rgba(6, 182, 212, 0.25);
+    transform: translateY(-2px);
+}
+
+.stDownloadButton button {
+    width: 100%;
+    min-height: 48px;
+}
+
+/* File uploader */
+
+[data-testid="stFileUploader"] {
+    background: rgba(25, 32, 60, 0.8);
+    border: 1px dashed #8B5CF6;
+    border-radius: 16px;
+    padding: 20px;
+}
+
+[data-testid="stFileUploader"]:hover {
+    border-color: #22D3EE;
+}
+
+/* Dataframes */
+
+[data-testid="stDataFrame"] {
+    background: #111A30;
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    border-radius: 14px;
+    overflow: hidden;
+}
+
+/* Tabs */
+
+.stTabs [data-baseweb="tab-list"] {
+    background: rgba(20, 27, 52, 0.9);
+    border-radius: 12px;
+    gap: 8px;
+    padding: 6px;
+}
+
+.stTabs [data-baseweb="tab"] {
+    color: #94A3B8;
+    font-weight: 650;
+    border-radius: 8px;
+}
+
+.stTabs [aria-selected="true"] {
+    background: linear-gradient(110deg, #6D28D9, #4338CA) !important;
+    color: white !important;
+}
+
+/* Input fields */
+
+.stTextInput input,
+.stNumberInput input,
+.stSelectbox div[data-baseweb="select"] {
+    background: #151D35 !important;
+    color: #F1F5F9 !important;
+    border: 1px solid #39466B !important;
+    border-radius: 10px !important;
+}
+
+/* Alerts */
+
+[data-testid="stAlert"] {
+    background: rgba(30, 41, 75, 0.75);
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    border-radius: 14px;
+    color: #E2E8F0;
+}
+
+/* Progress bars */
+
+.stProgress > div > div > div > div {
+    background: linear-gradient(90deg, #7C3AED, #22D3EE);
+}
+
+/* Expanders */
+
+[data-testid="stExpander"] {
+    background: rgba(20, 27, 52, 0.85);
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    border-radius: 14px;
+}
+
+/* Dividers */
+
+hr {
+    border-color: rgba(139, 92, 246, 0.25);
+}
+
+/* Charts background */
+
+[data-testid="stVegaLiteChart"],
+[data-testid="stArrowVegaLiteChart"] {
+    background: rgba(17, 26, 48, 0.55);
+    border: 1px solid rgba(139, 92, 246, 0.2);
+    border-radius: 14px;
+    padding: 12px;
+}
+
+/* Scrollbar */
+
+::-webkit-scrollbar {
+    width: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: #0B1020;
+}
+
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(#7C3AED, #0891B2);
+    border-radius: 10px;
+}
+
+/* Selection */
+
+::selection {
+    background: #7C3AED;
+    color: white;
+}
+
+/* Footer spacing */
+
+footer {
+    visibility: hidden;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
+# =========================================
+# PREMIUM DASHBOARD HEADER
+# =========================================
+
+st.markdown("""
+<div style="
+    background: linear-gradient(
+        120deg,
+        rgba(109,40,217,0.22),
+        rgba(30,41,75,0.55),
+        rgba(8,145,178,0.18)
+    );
+    border: 1px solid rgba(139,92,246,0.35);
+    border-radius: 20px;
+    padding: 28px;
+    margin-bottom: 25px;
+    box-shadow: 0 10px 35px rgba(0,0,0,0.25);
+">
+
+    <div style="
+        color: #67E8F9;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 3px;
+        margin-bottom: 10px;
+    ">
+        AI • ETHICS • FAIRNESS • ANALYTICS
+    </div>
+
+    <h1 style="
+        color: white;
+        font-size: 34px;
+        margin: 0;
+        letter-spacing: -1px;
+    ">
+        ⚖️ Algorithmic Bias Observatory
+    </h1>
+
+    <p style="
+        color: #A5B4FC;
+        font-size: 15px;
+        margin-top: 12px;
+        margin-bottom: 0;
+    ">
+        Intelligent Fairness Auditing & Machine Learning Analytics Platform
+    </p>
+
+</div>
+""", unsafe_allow_html=True)
 
 
 # =========================================================
