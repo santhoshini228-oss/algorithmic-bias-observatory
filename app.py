@@ -1098,7 +1098,59 @@ if uploaded_file is not None:
         st.success(
             "Algorithmic Bias Observatory analysis completed!"
         )
+        # ==========================================================
+# SECTION 14: EXPLAINABLE AI - FEATURE IMPORTANCE
+# ==========================================================
 
+st.header("14. Explainable AI - Feature Importance")
+
+st.write(
+    "This section explains which features influence "
+    "the Random Forest model's predictions."
+)
+
+try:
+    # Get the trained Random Forest model
+    trained_model = rf_model.named_steps["classifier"]
+
+    # Get transformed feature names
+    preprocessor = rf_model.named_steps["preprocessor"]
+    feature_names = preprocessor.get_feature_names_out()
+
+    # Get feature importance values
+    importance_values = trained_model.feature_importances_
+
+    # Create DataFrame
+    feature_importance_df = pd.DataFrame({
+        "Feature": feature_names,
+        "Importance": importance_values
+    })
+
+    # Sort by importance
+    feature_importance_df = feature_importance_df.sort_values(
+        by="Importance",
+        ascending=False
+    )
+
+    st.subheader("Feature Importance Table")
+    st.dataframe(feature_importance_df, use_container_width=True)
+
+    st.subheader("Top 10 Important Features")
+
+    top_features = feature_importance_df.head(10)
+
+    st.bar_chart(
+        top_features.set_index("Feature")["Importance"]
+    )
+
+    st.info(
+        "Feature importance shows how much a feature contributes "
+        "to the model's predictions. It does not explain whether "
+        "a feature causes an outcome or whether the model is fair."
+    )
+
+except Exception as e:
+    st.error(f"Feature importance could not be calculated: {e}")
 
     except Exception as e:
 
