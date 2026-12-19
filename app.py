@@ -8,7 +8,13 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix
+)
 
 st.set_page_config(
     page_title="Algorithmic Bias Observatory",
@@ -159,12 +165,33 @@ if uploaded_file is not None:
 
         predictions = model.predict(X_test)
 
-        accuracy = accuracy_score(y_test, predictions)
+      accuracy = accuracy_score(y_test, predictions)
+precision = precision_score(y_test, predictions, zero_division=0)
+recall = recall_score(y_test, predictions, zero_division=0)
+f1 = f1_score(y_test, predictions, zero_division=0)
 
-        st.metric("Model Accuracy", f"{accuracy * 100:.2f}%")
+st.subheader("Model Performance")
 
-        st.success("Fairness analysis completed!")
+col1, col2, col3, col4 = st.columns(4)
 
+col1.metric("Accuracy", f"{accuracy * 100:.2f}%")
+col2.metric("Precision", f"{precision * 100:.2f}%")
+col3.metric("Recall", f"{recall * 100:.2f}%")
+col4.metric("F1 Score", f"{f1 * 100:.2f}%")
+
+st.subheader("Confusion Matrix")
+
+cm = confusion_matrix(y_test, predictions)
+
+st.dataframe(
+    pd.DataFrame(
+        cm,
+        index=["Actual <=50K", "Actual >50K"],
+        columns=["Predicted <=50K", "Predicted >50K"]
+    )
+)
+
+st.success("Model evaluation completed!")
     except Exception as e:
         st.error(f"Unable to analyse the dataset: {e}")
 
