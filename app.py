@@ -104,6 +104,64 @@ if uploaded_file is not None:
                     "This measures differences in observed income "
                     "labels, not proven algorithmic discrimination."
                 )
+                st.header("7. Machine Learning Model")
+
+        st.write("Training a Random Forest model to predict income.")
+
+        ml_df = df.dropna(subset=["income"]).copy()
+
+        for col in ml_df.select_dtypes(include="object").columns:
+            ml_df[col] = ml_df[col].str.strip()
+
+        X = ml_df.drop(columns=["income"])
+        y = ml_df["income"]
+
+        numeric_features = X.select_dtypes(
+            include=["int64", "float64"]
+        ).columns.tolist()
+
+        categorical_features = X.select_dtypes(
+            include=["object"]
+        ).columns.tolist()
+
+        numeric_transformer = Pipeline(steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler())
+        ])
+
+        categorical_transformer = Pipeline(steps=[
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("encoder", OneHotEncoder(handle_unknown="ignore"))
+        ])
+
+        preprocessor = ColumnTransformer(transformers=[
+            ("num", numeric_transformer, numeric_features),
+            ("cat", categorical_transformer, categorical_features)
+        ])
+
+        model = Pipeline(steps=[
+            ("preprocessor", preprocessor),
+            ("classifier", RandomForestClassifier(
+                n_estimators=100,
+                random_state=42,
+                class_weight="balanced"
+            ))
+        ])
+
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y,
+            test_size=0.2,
+            random_state=42,
+            stratify=y
+        )
+
+        model.fit(X_train, y_train)
+
+        predictions = model.predict(X_test)
+
+        accuracy = accuracy_score(y_test, predictions)
+
+        st.metric("Model Accuracy", f"{accuracy * 100:.2f}%")
 
         st.success("Fairness analysis completed!")
 
