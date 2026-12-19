@@ -1,6 +1,17 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+from io import BytesIO
+from reportlab.lib.pagesizes import A4
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle
+)
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet
 
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
@@ -11,7 +22,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
-
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
@@ -1094,7 +1105,389 @@ if uploaded_file is not None:
             "features may act as proxies."
         )
 
+        # --------------------------------------------------
+        # 14. EXPLAINABLE AI (XAI)
+        # --------------------------------------------------
 
+        st.header("14. Explainable AI - Feature Importance")
+
+        st.write(
+            "Understand which input features influence "
+            "the Random Forest income predictions."
+        )
+
+        with st.spinner("Calculating feature importance..."):
+
+            importance_result = permutation_importance(
+                model,
+                X_test,
+                y_test,
+                scoring="f1",
+                n_repeats=5,
+                random_state=42,
+                n_jobs=-1
+            )
+
+        importance_df = pd.DataFrame({
+            "Feature": X_test.columns,
+            "Importance": importance_result.importances_mean
+        })
+
+        importance_df = importance_df.sort_values(
+            by="Importance",
+            ascending=False
+        )
+
+        st.subheader("Feature Importance Table")
+
+        st.dataframe(
+            importance_df.round(4),
+            use_container_width=True
+        )
+
+        st.subheader("Feature Importance Chart")
+
+        st.bar_chart(
+            importance_df.set_index("Feature")
+        )
+
+        st.info(
+            "Permutation importance measures how much "
+            "model performance changes when a feature's "
+            "values are shuffled. Higher values indicate "
+            "greater predictive importance. This does not "
+            "prove causation or explain individual predictions."
+        )
+        # --------------------------------------------------
+        # 15. DOWNLOADABLE PDF FAIRNESS AUDIT REPORT
+        # --------------------------------------------------
+
+        st.header("15. Downloadable PDF Fairness Audit Report")
+
+        st.write(
+            "Generate a PDF report containing dataset "
+            "analysis, model performance, fairness results "
+            "and Explainable AI findings."
+        )
+
+        def generate_fairness_report():
+
+            pdf_buffer = BytesIO()
+
+            document = SimpleDocTemplate(
+                pdf_buffer,
+                pagesize=A4,
+                rightMargin=35,
+                leftMargin=35,
+                topMargin=35,
+                bottomMargin=35
+            )
+
+            styles = getSampleStyleSheet()
+
+            story = []
+
+            story.append(
+                Paragraph(
+                    "Algorithmic Bias Observatory",
+                    styles["Title"]
+                )
+            )
+
+            story.append(Spacer(1, 12))
+
+            story.append(
+                Paragraph(
+                    "AI Fairness Audit Report",
+                    styles["Heading1"]
+                )
+            )
+
+            story.append(Spacer(1, 15))
+
+            story.append(
+                Paragraph(
+                    "Dataset: UCI Adult Census Income Dataset",
+                    styles["Normal"]
+                )
+            )
+
+            story.append(Spacer(1, 15))
+
+            def add_table(title, dataframe):
+
+                story.append(
+                    Paragraph(
+                        title,
+                        styles["Heading2"]
+                    )
+                )
+
+                story.append(Spacer(1, 8))
+
+                if dataframe.empty:
+
+                    story.append(
+                        Paragraph(
+                            "No data available.",
+                            styles["Normal"]
+                        )
+                    )
+
+                    return
+
+                table_data = [
+                    [
+                        Paragraph(
+                            str(column),
+                            styles["BodyText"]
+                        )
+                        for column in dataframe.columns
+                    ]
+                ]
+
+                for _, row in dataframe.iterrows():
+
+                    table_data.append([
+                        Paragraph(
+                            str(value),
+                            styles["BodyText"]
+                        )
+                        for value in row
+                    ])
+
+                available_width = A4[0] - 70
+
+                column_width = (
+                    available_width / len(dataframe.columns)
+                )
+
+                report_table = Table(
+                    table_data,
+                    colWidths=[
+                        column_width
+                    ] * len(dataframe.columns),
+                    repeatRows=1
+                )
+
+                report_table.setStyle(
+                    TableStyle([
+                        (
+                            "BACKGROUND",
+                            (0, 0),
+                            (-1, 0),
+                            colors.lightblue
+                        ),
+                        (
+                            "GRID",
+                            (0, 0),
+                            (-1, -1),
+                            0.5,
+                            colors.grey
+                        ),
+                        (
+                            "VALIGN",
+                            (0, 0),
+                            (-1, -1),
+                            "TOP"
+                        ),
+                        (
+                            "FONTSIZE",
+                            (0, 0),
+                            (-1, -1),
+                            7
+                        ),
+                        (
+                            "LEFTPADDING",
+                            (0, 0),
+                            (-1, -1),
+                            5
+                        ),
+                        (
+                            "RIGHTPADDING",
+                            (0, 0),
+                            (-1, -1),
+                            5
+                        ),
+                    ])
+                )
+
+                story.append(report_table)
+
+                story.append(Spacer(1, 15))
+
+
+            # Dataset overview
+
+            dataset_summary = pd.DataFrame({
+                "Metric": [
+                    "Total Records",
+                    "Total Features",
+                    "Missing Values"
+                ],
+                "Value": [
+                    len(df),
+                    len(df.columns),
+                    int(df.isnull().sum().sum())
+                ]
+            })
+
+            add_table(
+                "1. Dataset Overview",
+                dataset_summary
+            )
+
+
+            # Income distribution
+
+            income_summary = (
+                df["income"]
+                .value_counts()
+                .reset_index()
+            )
+
+            income_summary.columns = [
+                "Income Category",
+                "Number of Records"
+            ]
+
+            add_table(
+                "2. Income Distribution",
+                income_summary
+            )
+
+
+            # Model performance
+
+            add_table(
+                "3. Machine Learning Model Performance",
+                comparison_df
+            )
+
+
+            # Gender fairness
+
+            add_table(
+                "4. Gender Fairness Comparison",
+                gender_comparison_df
+            )
+
+
+            # Race fairness
+
+            add_table(
+                "5. Race Fairness Comparison",
+                race_comparison_df
+            )
+
+
+            # Fairness disparity
+
+            add_table(
+                "6. Gender Fairness Disparity",
+                gender_disparity
+            )
+
+            add_table(
+                "7. Race Fairness Disparity",
+                race_disparity
+            )
+
+
+            # Explainable AI
+
+            add_table(
+                "8. Explainable AI - Feature Importance",
+                importance_df
+            )
+
+
+            # Responsible AI observations
+
+            story.append(
+                Paragraph(
+                    "9. Responsible AI Observations",
+                    styles["Heading2"]
+                )
+            )
+
+            story.append(Spacer(1, 8))
+
+            observations = [
+                "Fairness metrics identify statistical "
+                "differences between demographic groups.",
+
+                "Demographic parity compares positive "
+                "prediction rates across groups.",
+
+                "Equal opportunity examines differences "
+                "in true positive rates.",
+
+                "Equalized odds considers both true positive "
+                "rates and false positive rates.",
+
+                "Statistical disparities do not independently "
+                "prove discrimination.",
+
+                "Removing protected attributes from model "
+                "inputs does not guarantee fairness because "
+                "other features may act as proxies.",
+
+                "Model performance and fairness should be "
+                "considered together."
+            ]
+
+            for observation in observations:
+
+                story.append(
+                    Paragraph(
+                        "• " + observation,
+                        styles["Normal"]
+                    )
+                )
+
+                story.append(Spacer(1, 7))
+
+
+            story.append(Spacer(1, 15))
+
+            story.append(
+                Paragraph(
+                    "End of Algorithmic Bias Audit Report",
+                    styles["Italic"]
+                )
+            )
+
+
+            document.build(story)
+
+            pdf_buffer.seek(0)
+
+            return pdf_buffer.getvalue()
+
+
+        # Generate PDF
+
+        try:
+
+            pdf_report = generate_fairness_report()
+
+            st.download_button(
+                label="📄 Download Fairness Audit Report (PDF)",
+                data=pdf_report,
+                file_name="Algorithmic_Bias_Fairness_Report.pdf",
+                mime="application/pdf"
+            )
+
+            st.success(
+                "Fairness audit report generated successfully!"
+            )
+
+        except Exception as pdf_error:
+
+            st.error(
+                f"PDF generation failed: {pdf_error}"
+            )
         st.success(
             "Algorithmic Bias Observatory analysis completed!"
         )
