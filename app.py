@@ -1500,9 +1500,10 @@ if uploaded_file is not None:
 
     except Exception as e:
 
-        st.error(
-            f"Unable to analyse the dataset: {e}"
-        )
+    st.error("Application Error")
+
+    st.exception(e)
+
 
 
 else:
