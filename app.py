@@ -166,9 +166,24 @@ if uploaded_file is not None:
         predictions = model.predict(X_test)
 
         accuracy = accuracy_score(y_test, predictions)
-        precision = precision_score(y_test, predictions, zero_division=0)
-        recall = recall_score(y_test, predictions, zero_division=0)
-        f1 = f1_score(y_test, predictions, zero_division=0)
+
+precision = precision_score(
+    y_test, predictions,
+    pos_label=">50K",
+    zero_division=0
+)
+
+recall = recall_score(
+    y_test, predictions,
+    pos_label=">50K",
+    zero_division=0
+)
+
+f1 = f1_score(
+    y_test, predictions,
+    pos_label=">50K",
+    zero_division=0
+)
 
         st.subheader("Model Performance")
 
