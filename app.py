@@ -165,33 +165,33 @@ if uploaded_file is not None:
 
         predictions = model.predict(X_test)
 
-      accuracy = accuracy_score(y_test, predictions)
-precision = precision_score(y_test, predictions, zero_division=0)
-recall = recall_score(y_test, predictions, zero_division=0)
-f1 = f1_score(y_test, predictions, zero_division=0)
+        accuracy = accuracy_score(y_test, predictions)
+        precision = precision_score(y_test, predictions, zero_division=0)
+        recall = recall_score(y_test, predictions, zero_division=0)
+        f1 = f1_score(y_test, predictions, zero_division=0)
 
-st.subheader("Model Performance")
+        st.subheader("Model Performance")
 
-col1, col2, col3, col4 = st.columns(4)
+        col1, col2, col3, col4 = st.columns(4)
 
-col1.metric("Accuracy", f"{accuracy * 100:.2f}%")
-col2.metric("Precision", f"{precision * 100:.2f}%")
-col3.metric("Recall", f"{recall * 100:.2f}%")
-col4.metric("F1 Score", f"{f1 * 100:.2f}%")
+        col1.metric("Accuracy", f"{accuracy * 100:.2f}%")
+        col2.metric("Precision", f"{precision * 100:.2f}%")
+        col3.metric("Recall", f"{recall * 100:.2f}%")
+        col4.metric("F1 Score", f"{f1 * 100:.2f}%")
 
-st.subheader("Confusion Matrix")
+        st.subheader("Confusion Matrix")
 
-cm = confusion_matrix(y_test, predictions)
+        cm = confusion_matrix(y_test, predictions)
 
-st.dataframe(
-    pd.DataFrame(
-        cm,
-        index=["Actual <=50K", "Actual >50K"],
-        columns=["Predicted <=50K", "Predicted >50K"]
-    )
-)
+        st.dataframe(
+            pd.DataFrame(
+                cm,
+                index=["Actual <=50K", "Actual >50K"],
+                columns=["Predicted <=50K", "Predicted >50K"]
+            )
+        )
 
-st.success("Model evaluation completed!")
+        st.success("Model evaluation completed!")
     except Exception as e:
         st.error(f"Unable to analyse the dataset: {e}")
 
