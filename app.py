@@ -29,7 +29,8 @@ from sklearn.metrics import (
     recall_score,
     f1_score,
     confusion_matrix,
-    classification_report
+    classification_report,
+    make_scorer
 )
 
 
@@ -1122,7 +1123,11 @@ if uploaded_file is not None:
                 model,
                 X_test,
                 y_test,
-                scoring="f1",
+                scoring=make_scorer(
+                f1_score,
+                pos_label=">50K",
+                zero_division=0
+                ),
                 n_repeats=5,
                 random_state=42,
                 n_jobs=-1
