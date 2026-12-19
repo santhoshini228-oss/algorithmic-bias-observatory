@@ -391,7 +391,64 @@ if uploaded_file is not None:
             pd.DataFrame(report).transpose().round(3),
             use_container_width=True
         )
+        st.subheader("Section 8: Model Fairness Evaluation")
 
+        def calculate_group_fairness(attribute):
+            results = []
+
+            for group in X_test[attribute].dropna().unique():
+                mask = X_test[attribute].eq(group).to_numpy()
+
+                actual = y_test.to_numpy()[mask]
+                predicted = predictions[mask]
+
+                tn, fp, fn, tp = confusion_matrix(
+                    actual,
+                    predicted,
+                    labels=["<=50K", ">50K"]
+                ).ravel()
+
+                total = len(actual)
+
+                results.append({
+                    "Group": group,
+                    "Test Samples": total,
+                    "Positive Prediction Rate (%)":
+                        round(np.mean(predicted == ">50K") * 100, 2),
+                    "True Positive Rate (%)":
+                        round(tp / (tp + fn) * 100, 2)
+                        if (tp + fn) > 0 else 0,
+                    "False Positive Rate (%)":
+                        round(fp / (fp + tn) * 100, 2)
+                        if (fp + tn) > 0 else 0,
+                    "False Negative Rate (%)":
+                        round(fn / (fn + tp) * 100, 2)
+                        if (fn + tp) > 0 else 0
+                })
+
+            return pd.DataFrame(results)
+
+        st.write("### Gender-wise Fairness Analysis")
+        gender_results = calculate_group_fairness("sex")
+        st.dataframe(gender_results, use_container_width=True)
+
+        st.write("### Race-wise Fairness Analysis")
+        race_results = calculate_group_fairness("race")
+        st.dataframe(race_results, use_container_width=True)
+
+        st.write("### Gender Positive Prediction Rate")
+        st.bar_chart(
+            gender_results.set_index("Group")[
+                "Positive Prediction Rate (%)"
+            ]
+        )
+
+        st.write("### Race Positive Prediction Rate")
+        st.bar_chart(
+            race_results.set_index("Group")[
+                "Positive Prediction Rate (%)"
+            ]
+        )
         st.success(
             "Machine Learning Model trained successfully!"
         )
