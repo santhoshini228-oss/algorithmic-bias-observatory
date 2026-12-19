@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+from io import BytesIO
 
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
@@ -21,10 +22,21 @@ from sklearn.metrics import (
     classification_report
 )
 
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle
+)
 
-# --------------------------------------------------
+
+# ==================================================
 # PAGE CONFIGURATION
-# --------------------------------------------------
+# ==================================================
 
 st.set_page_config(
     page_title="Algorithmic Bias Observatory",
@@ -35,1133 +47,917 @@ st.set_page_config(
 st.title("⚖️ Algorithmic Bias Observatory")
 
 st.write(
-    "An AI-powered platform to analyse fairness, "
-    "detect demographic disparities and evaluate "
-    "machine learning models."
+    "An AI-powered platform to analyse algorithmic bias, "
+    "evaluate fairness and compare machine learning models."
 )
 
+POSITIVE_LABEL = ">50K"
+NEGATIVE_LABEL = "<=50K"
 
-# --------------------------------------------------
+
+# ==================================================
+# FAIRNESS CALCULATION FUNCTION
+# ==================================================
+
+def calculate_fairness(actual, predicted, protected_attribute, model_name):
+
+    data = pd.DataFrame({
+        "Actual": np.asarray(actual),
+        "Predicted": np.asarray(predicted),
+        "Group": np.asarray(protected_attribute)
+    })
+
+    results = []
+
+    for group, group_data in data.groupby("Group", dropna=False):
+
+        actual_positive = group_data["Actual"] == POSITIVE_LABEL
+        predicted_positive = group_data["Predicted"] == POSITIVE_LABEL
+        actual_negative = group_data["Actual"] == NEGATIVE_LABEL
+
+        positive_rate = predicted_positive.mean() * 100
+
+        tpr = (
+            ((actual_positive) & (predicted_positive)).sum()
+            / actual_positive.sum() * 100
+            if actual_positive.sum() > 0 else np.nan
+        )
+
+        fpr = (
+            ((actual_negative) & (predicted_positive)).sum()
+            / actual_negative.sum() * 100
+            if actual_negative.sum() > 0 else np.nan
+        )
+
+        fnr = (
+            ((actual_positive) & (~predicted_positive)).sum()
+            / actual_positive.sum() * 100
+            if actual_positive.sum() > 0 else np.nan
+        )
+
+        results.append({
+            "Model": model_name,
+            "Group": str(group),
+            "Records": len(group_data),
+            "Positive Prediction Rate (%)": round(positive_rate, 2),
+            "TPR (%)": round(tpr, 2) if pd.notna(tpr) else np.nan,
+            "FPR (%)": round(fpr, 2) if pd.notna(fpr) else np.nan,
+            "FNR (%)": round(fnr, 2) if pd.notna(fnr) else np.nan
+        })
+
+    return pd.DataFrame(results)
+
+
+# ==================================================
+# FAIRNESS DISPARITY FUNCTION
+# ==================================================
+
+def calculate_disparity(data):
+
+    metrics = [
+        "Positive Prediction Rate (%)",
+        "TPR (%)",
+        "FPR (%)",
+        "FNR (%)"
+    ]
+
+    results = []
+
+    for model_name, model_data in data.groupby("Model"):
+
+        row = {"Model": model_name}
+
+        for metric in metrics:
+
+            values = model_data[metric].dropna()
+
+            row[metric + " Disparity"] = (
+                round(values.max() - values.min(), 2)
+                if len(values) >= 2 else np.nan
+            )
+
+        results.append(row)
+
+    return pd.DataFrame(results)
+
+
+# ==================================================
+# PDF REPORT FUNCTION
+# ==================================================
+
+def generate_pdf_report(
+    performance,
+    gender_data,
+    race_data,
+    gender_disparity,
+    race_disparity,
+    importance
+):
+
+    buffer = BytesIO()
+
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4
+    )
+
+    styles = getSampleStyleSheet()
+
+    story = [
+        Paragraph(
+            "Algorithmic Bias Observatory",
+            styles["Title"]
+        ),
+        Paragraph(
+            "Fairness Audit Report",
+            styles["Heading2"]
+        ),
+        Spacer(1, 15)
+    ]
+
+    def add_table(title, dataframe):
+
+        story.append(
+            Paragraph(title, styles["Heading2"])
+        )
+
+        if dataframe.empty:
+            story.append(
+                Paragraph("No data available.", styles["BodyText"])
+            )
+            return
+
+        clean_df = dataframe.copy().fillna("N/A")
+
+        table_data = [
+            clean_df.columns.tolist()
+        ] + clean_df.astype(str).values.tolist()
+
+        table = Table(
+            table_data,
+            repeatRows=1
+        )
+
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE")
+        ]))
+
+        story.append(table)
+        story.append(Spacer(1, 12))
+
+    add_table("Model Performance", performance)
+    add_table("Gender Fairness", gender_data)
+    add_table("Race Fairness", race_data)
+    add_table("Gender Disparity", gender_disparity)
+    add_table("Race Disparity", race_disparity)
+    add_table("Feature Importance", importance)
+
+    story.append(
+        Paragraph(
+            "Fairness metrics identify statistical disparities. "
+            "They do not independently establish discrimination. "
+            "Removing protected attributes does not guarantee fairness "
+            "because other features may act as proxies.",
+            styles["BodyText"]
+        )
+    )
+
+    document.build(story)
+
+    buffer.seek(0)
+
+    return buffer.getvalue()
+
+
+# ==================================================
 # 1. DATASET UPLOAD
-# --------------------------------------------------
+# ==================================================
 
-st.header("1. Upload your Adult Census Income Dataset")
+st.header("1. Dataset Upload")
 
 uploaded_file = st.file_uploader(
     "Upload adult.data",
     type=["data", "csv"]
 )
 
+if uploaded_file is None:
 
-if uploaded_file is not None:
+    st.info("Please upload your adult.data file.")
+
+    st.stop()
+
+
+try:
 
     columns = [
         "age", "workclass", "fnlwgt", "education",
         "education_num", "marital_status", "occupation",
         "relationship", "race", "sex", "capital_gain",
-        "capital_loss", "hours_per_week", "native_country",
-        "income"
+        "capital_loss", "hours_per_week",
+        "native_country", "income"
     ]
 
-    try:
+    df = pd.read_csv(
+        uploaded_file,
+        names=columns,
+        skipinitialspace=True,
+        na_values="?",
+        comment="|"
+    )
 
-        df = pd.read_csv(
-            uploaded_file,
-            names=columns,
-            skipinitialspace=True,
-            na_values="?",
-            comment="|"
+    df["income"] = (
+        df["income"]
+        .astype(str)
+        .str.strip()
+        .str.rstrip(".")
+    )
+
+    df = df[
+        df["income"].isin([NEGATIVE_LABEL, POSITIVE_LABEL])
+    ].copy()
+
+    df.reset_index(drop=True, inplace=True)
+
+    if df.empty or df["income"].nunique() < 2:
+
+        st.error("Dataset does not contain valid income classes.")
+
+        st.stop()
+
+    st.success("Dataset loaded successfully!")
+
+
+    # ==================================================
+    # 2. DATASET OVERVIEW
+    # ==================================================
+
+    st.header("2. Dataset Overview")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Total Records", len(df))
+
+    col2.metric("Total Features", len(df.columns))
+
+    col3.metric(
+        "Missing Values",
+        int(df.isnull().sum().sum())
+    )
+
+    st.subheader("Dataset Preview")
+
+    st.dataframe(
+        df.head(10),
+        use_container_width=True
+    )
+
+
+    # ==================================================
+    # 3. INCOME DISTRIBUTION
+    # ==================================================
+
+    st.header("3. Income Distribution")
+
+    income_counts = df["income"].value_counts()
+
+    st.bar_chart(income_counts)
+
+
+    # ==================================================
+    # 4. GENDER FAIRNESS ANALYSIS
+    # ==================================================
+
+    st.header("4. Gender Fairness Analysis")
+
+    gender_income = pd.crosstab(
+        df["sex"],
+        df["income"],
+        normalize="index"
+    ) * 100
+
+    st.dataframe(
+        gender_income.round(2),
+        use_container_width=True
+    )
+
+    st.bar_chart(gender_income)
+
+
+    # ==================================================
+    # 5. RACE FAIRNESS ANALYSIS
+    # ==================================================
+
+    st.header("5. Race Fairness Analysis")
+
+    race_income = pd.crosstab(
+        df["race"],
+        df["income"],
+        normalize="index"
+    ) * 100
+
+    st.dataframe(
+        race_income.round(2),
+        use_container_width=True
+    )
+
+    st.bar_chart(race_income)
+
+
+    # ==================================================
+    # 6. FAIRNESS OBSERVATION
+    # ==================================================
+
+    st.header("6. Fairness Observation")
+
+    if len(gender_income) >= 2:
+
+        gender_rates = gender_income[POSITIVE_LABEL]
+
+        st.metric(
+            "Gender Income Rate Difference",
+            f"{gender_rates.max() - gender_rates.min():.2f}%"
         )
 
-        # Clean income labels
+    if len(race_income) >= 2:
 
-        df["income"] = (
-            df["income"]
-            .astype(str)
-            .str.strip()
-            .str.rstrip(".")
+        race_rates = race_income[POSITIVE_LABEL]
+
+        st.metric(
+            "Race Income Rate Difference",
+            f"{race_rates.max() - race_rates.min():.2f}%"
         )
 
-        df = df[
-            df["income"].isin(["<=50K", ">50K"])
-        ].copy()
-
-        df = df.reset_index(drop=True)
-
-        if df.empty:
-            st.error("No valid income records found.")
-            st.stop()
-
-        st.success("Dataset loaded successfully!")
+    st.info(
+        "Observed income differences do not independently prove discrimination."
+    )
 
 
-        # --------------------------------------------------
-        # 2. DATASET OVERVIEW
-        # --------------------------------------------------
+    # ==================================================
+    # 7. MACHINE LEARNING MODEL
+    # ==================================================
 
-        st.header("2. Dataset Overview")
+    st.header("7. Machine Learning Model")
 
-        col1, col2, col3 = st.columns(3)
+    X = df.drop(
+        columns=["income", "sex", "race"]
+    )
 
-        col1.metric("Total Records", len(df))
+    y = df["income"]
 
-        col2.metric("Total Features", len(df.columns))
+    audit_data = df[["sex", "race"]]
 
-        col3.metric(
-            "Missing Values",
-            int(df.isnull().sum().sum())
-        )
+    train_indices, test_indices = train_test_split(
+        np.arange(len(df)),
+        test_size=0.2,
+        random_state=42,
+        stratify=y
+    )
 
-        st.subheader("Dataset Preview")
+    X_train = X.iloc[train_indices]
 
-        st.dataframe(
-            df.head(10),
-            use_container_width=True
-        )
+    X_test = X.iloc[test_indices]
 
+    y_train = y.iloc[train_indices]
 
-        # --------------------------------------------------
-        # 3. INCOME DISTRIBUTION
-        # --------------------------------------------------
+    y_test = y.iloc[test_indices]
 
-        st.header("3. Income Distribution")
+    audit_test = audit_data.iloc[test_indices].reset_index(drop=True)
 
-        income_counts = df["income"].value_counts()
+    numerical_features = X.select_dtypes(
+        include=["number"]
+    ).columns.tolist()
 
-        st.bar_chart(income_counts)
+    categorical_features = X.select_dtypes(
+        include=["object"]
+    ).columns.tolist()
 
+    numerical_transformer = Pipeline([
+        ("imputer", SimpleImputer(strategy="median"))
+    ])
 
-        # --------------------------------------------------
-        # 4. GENDER FAIRNESS ANALYSIS
-        # --------------------------------------------------
+    categorical_transformer = Pipeline([
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("encoder", OneHotEncoder(handle_unknown="ignore"))
+    ])
 
-        st.header("4. Gender Fairness Analysis")
+    preprocessor = ColumnTransformer([
+        ("num", numerical_transformer, numerical_features),
+        ("cat", categorical_transformer, categorical_features)
+    ])
 
-        gender_income = pd.crosstab(
-            df["sex"],
-            df["income"],
-            normalize="index"
-        ) * 100
-
-        st.write("Income distribution by gender (%)")
-
-        st.dataframe(
-            gender_income.round(2),
-            use_container_width=True
-        )
-
-        st.bar_chart(gender_income)
-
-
-        # --------------------------------------------------
-        # 5. RACE FAIRNESS ANALYSIS
-        # --------------------------------------------------
-
-        st.header("5. Race Fairness Analysis")
-
-        race_income = pd.crosstab(
-            df["race"],
-            df["income"],
-            normalize="index"
-        ) * 100
-
-        st.write("Income distribution by race (%)")
-
-        st.dataframe(
-            race_income.round(2),
-            use_container_width=True
-        )
-
-        st.bar_chart(race_income)
-
-
-        # --------------------------------------------------
-        # 6. FAIRNESS OBSERVATION
-        # --------------------------------------------------
-
-        st.header("6. Fairness Observation")
-
-        if ">50K" in gender_income.columns:
-
-            rates = gender_income[">50K"].dropna()
-
-            if len(rates) >= 2:
-
-                difference = rates.max() - rates.min()
-
-                st.metric(
-                    "Gender Income-Rate Difference",
-                    f"{difference:.2f}%"
-                )
-
-                st.info(
-                    "This measures differences in observed "
-                    "income labels. It does not prove "
-                    "algorithmic discrimination."
-                )
-
-        if ">50K" in race_income.columns:
-
-            race_rates = race_income[">50K"].dropna()
-
-            if len(race_rates) >= 2:
-
-                race_difference = (
-                    race_rates.max() - race_rates.min()
-                )
-
-                st.metric(
-                    "Race Income-Rate Difference",
-                    f"{race_difference:.2f}%"
-                )
-
-
-        # --------------------------------------------------
-        # 7. MACHINE LEARNING MODEL
-        # --------------------------------------------------
-
-        st.header("7. Machine Learning Model")
-
-        st.write(
-            "Training a Random Forest classifier "
-            "to predict income."
-        )
-
-        # Keep protected attributes separately for auditing.
-        # Do not directly provide sex and race to the models.
-
-        X = df.drop(
-            columns=["income", "sex", "race"]
-        )
-
-        y = df["income"]
-
-        audit_data = df[["sex", "race"]].copy()
-
-        # Split indices to preserve matching audit records.
-
-        train_indices, test_indices = train_test_split(
-            np.arange(len(df)),
-            test_size=0.2,
+    random_forest = Pipeline([
+        ("preprocessor", preprocessor),
+        ("classifier", RandomForestClassifier(
+            n_estimators=100,
             random_state=42,
-            stratify=y
-        )
+            class_weight="balanced",
+            n_jobs=-1
+        ))
+    ])
 
-        X_train = X.iloc[train_indices]
-        X_test = X.iloc[test_indices]
+    with st.spinner("Training Random Forest..."):
 
-        y_train = y.iloc[train_indices]
-        y_test = y.iloc[test_indices]
+        random_forest.fit(X_train, y_train)
 
-        audit_test = audit_data.iloc[test_indices].reset_index(
-            drop=True
-        )
-
-        numerical_features = X.select_dtypes(
-            include=["int64", "float64"]
-        ).columns.tolist()
-
-        categorical_features = X.select_dtypes(
-            include=["object"]
-        ).columns.tolist()
+        rf_predictions = random_forest.predict(X_test)
 
 
-        # Numerical preprocessing
+    # ==================================================
+    # 7.1 MODEL PERFORMANCE
+    # ==================================================
 
-        numerical_transformer = Pipeline(
-            steps=[
-                (
-                    "imputer",
-                    SimpleImputer(strategy="median")
-                )
-            ]
-        )
+    accuracy = accuracy_score(y_test, rf_predictions)
 
+    precision = precision_score(
+        y_test,
+        rf_predictions,
+        pos_label=POSITIVE_LABEL,
+        zero_division=0
+    )
 
-        # Categorical preprocessing
+    recall = recall_score(
+        y_test,
+        rf_predictions,
+        pos_label=POSITIVE_LABEL,
+        zero_division=0
+    )
 
-        categorical_transformer = Pipeline(
-            steps=[
-                (
-                    "imputer",
-                    SimpleImputer(strategy="most_frequent")
-                ),
-                (
-                    "encoder",
-                    OneHotEncoder(handle_unknown="ignore")
-                )
-            ]
-        )
+    f1 = f1_score(
+        y_test,
+        rf_predictions,
+        pos_label=POSITIVE_LABEL,
+        zero_division=0
+    )
 
+    st.subheader("Random Forest Performance")
 
-        # Combine preprocessing
+    c1, c2, c3, c4 = st.columns(4)
 
-        preprocessor = ColumnTransformer(
-            transformers=[
-                (
-                    "num",
-                    numerical_transformer,
-                    numerical_features
-                ),
-                (
-                    "cat",
-                    categorical_transformer,
-                    categorical_features
-                )
-            ]
-        )
+    c1.metric("Accuracy", f"{accuracy * 100:.2f}%")
+
+    c2.metric("Precision", f"{precision * 100:.2f}%")
+
+    c3.metric("Recall", f"{recall * 100:.2f}%")
+
+    c4.metric("F1 Score", f"{f1 * 100:.2f}%")
 
 
-        # Random Forest model
+    # ==================================================
+    # 7.2 CONFUSION MATRIX
+    # ==================================================
 
-        model = Pipeline(
-            steps=[
-                ("preprocessor", preprocessor),
+    st.subheader("Confusion Matrix")
 
-                (
-                    "classifier",
-                    RandomForestClassifier(
-                        n_estimators=100,
-                        random_state=42,
-                        class_weight="balanced"
-                    )
-                )
-            ]
-        )
+    cm = confusion_matrix(
+        y_test,
+        rf_predictions,
+        labels=[NEGATIVE_LABEL, POSITIVE_LABEL]
+    )
 
-
-        # Train Random Forest
-
-        with st.spinner("Training Random Forest model..."):
-
-            model.fit(X_train, y_train)
-
-            predictions = model.predict(X_test)
-
-
-        # --------------------------------------------------
-        # MODEL PERFORMANCE
-        # --------------------------------------------------
-
-        accuracy = accuracy_score(
-            y_test,
-            predictions
-        )
-
-        precision = precision_score(
-            y_test,
-            predictions,
-            pos_label=">50K",
-            zero_division=0
-        )
-
-        recall = recall_score(
-            y_test,
-            predictions,
-            pos_label=">50K",
-            zero_division=0
-        )
-
-        f1 = f1_score(
-            y_test,
-            predictions,
-            pos_label=">50K",
-            zero_division=0
-        )
-
-        st.subheader("Random Forest Performance")
-
-        col1, col2, col3, col4 = st.columns(4)
-
-        col1.metric(
-            "Accuracy",
-            f"{accuracy * 100:.2f}%"
-        )
-
-        col2.metric(
-            "Precision",
-            f"{precision * 100:.2f}%"
-        )
-
-        col3.metric(
-            "Recall",
-            f"{recall * 100:.2f}%"
-        )
-
-        col4.metric(
-            "F1 Score",
-            f"{f1 * 100:.2f}%"
-        )
-
-
-        # --------------------------------------------------
-        # CONFUSION MATRIX
-        # --------------------------------------------------
-
-        st.subheader("Confusion Matrix")
-
-        cm = confusion_matrix(
-            y_test,
-            predictions,
-            labels=["<=50K", ">50K"]
-        )
-
-        confusion_df = pd.DataFrame(
+    st.dataframe(
+        pd.DataFrame(
             cm,
             index=["Actual <=50K", "Actual >50K"],
-            columns=[
-                "Predicted <=50K",
-                "Predicted >50K"
-            ]
-        )
-
-        st.dataframe(
-            confusion_df,
-            use_container_width=True
-        )
+            columns=["Predicted <=50K", "Predicted >50K"]
+        ),
+        use_container_width=True
+    )
 
 
-        # --------------------------------------------------
-        # CLASSIFICATION REPORT
-        # --------------------------------------------------
+    # ==================================================
+    # 7.3 CLASSIFICATION REPORT
+    # ==================================================
 
-        st.subheader("Classification Report")
+    st.subheader("Classification Report")
 
-        report = classification_report(
-            y_test,
-            predictions,
-            zero_division=0,
-            output_dict=True
-        )
+    report = classification_report(
+        y_test,
+        rf_predictions,
+        output_dict=True,
+        zero_division=0
+    )
 
-        st.dataframe(
-            pd.DataFrame(report).transpose().round(3),
-            use_container_width=True
-        )
-
-
-        st.success(
-            "Random Forest model trained successfully!"
-        )
+    st.dataframe(
+        pd.DataFrame(report).transpose().round(3),
+        use_container_width=True
+    )
 
 
-        # --------------------------------------------------
-        # FAIRNESS CALCULATION FUNCTION
-        # --------------------------------------------------
+    # ==================================================
+    # 8. MODEL FAIRNESS EVALUATION
+    # ==================================================
 
-        def calculate_fairness(
-            actual,
-            predicted,
-            protected_attribute,
-            model_name
-        ):
+    st.header("8. Model Fairness Evaluation")
 
-            fairness_results = []
+    gender_fairness_rf = calculate_fairness(
+        y_test,
+        rf_predictions,
+        audit_test["sex"],
+        "Random Forest"
+    )
 
-            fairness_data = pd.DataFrame({
-                "Actual": np.asarray(actual),
-                "Predicted": np.asarray(predicted),
-                "Group": np.asarray(protected_attribute)
+    race_fairness_rf = calculate_fairness(
+        y_test,
+        rf_predictions,
+        audit_test["race"],
+        "Random Forest"
+    )
+
+    st.subheader("Gender Fairness")
+
+    st.dataframe(gender_fairness_rf)
+
+    st.bar_chart(
+        gender_fairness_rf.set_index("Group")[
+            ["Positive Prediction Rate (%)", "TPR (%)", "FPR (%)"]
+        ]
+    )
+
+    st.subheader("Race Fairness")
+
+    st.dataframe(race_fairness_rf)
+
+    st.bar_chart(
+        race_fairness_rf.set_index("Group")[
+            ["Positive Prediction Rate (%)", "TPR (%)", "FPR (%)"]
+        ]
+    )
+
+
+    # ==================================================
+    # 9. MULTIPLE MODEL COMPARISON
+    # ==================================================
+
+    st.header("9. Multiple Machine Learning Model Comparison")
+
+    models = {
+
+        "Random Forest": random_forest,
+
+        "Logistic Regression": Pipeline([
+            ("preprocessor", preprocessor),
+            ("classifier", LogisticRegression(
+                max_iter=3000,
+                class_weight="balanced",
+                random_state=42
+            ))
+        ]),
+
+        "Decision Tree": Pipeline([
+            ("preprocessor", preprocessor),
+            ("classifier", DecisionTreeClassifier(
+                random_state=42,
+                class_weight="balanced"
+            ))
+        ])
+
+    }
+
+    comparison_results = []
+
+    model_predictions_by_name = {}
+
+    with st.spinner("Comparing machine learning models..."):
+
+        for model_name, current_model in models.items():
+
+            if model_name != "Random Forest":
+
+                current_model.fit(X_train, y_train)
+
+            model_predictions = current_model.predict(X_test)
+
+            model_predictions_by_name[model_name] = model_predictions
+
+            comparison_results.append({
+
+                "Model": model_name,
+
+                "Accuracy (%)": round(
+                    accuracy_score(y_test, model_predictions) * 100, 2
+                ),
+
+                "Precision (%)": round(
+                    precision_score(
+                        y_test,
+                        model_predictions,
+                        pos_label=POSITIVE_LABEL,
+                        zero_division=0
+                    ) * 100, 2
+                ),
+
+                "Recall (%)": round(
+                    recall_score(
+                        y_test,
+                        model_predictions,
+                        pos_label=POSITIVE_LABEL,
+                        zero_division=0
+                    ) * 100, 2
+                ),
+
+                "F1 Score (%)": round(
+                    f1_score(
+                        y_test,
+                        model_predictions,
+                        pos_label=POSITIVE_LABEL,
+                        zero_division=0
+                    ) * 100, 2
+                )
+
             })
 
-            for group in sorted(
-                fairness_data["Group"].dropna().unique()
-            ):
+    comparison_df = pd.DataFrame(comparison_results)
 
-                group_data = fairness_data[
-                    fairness_data["Group"] == group
-                ]
+    st.subheader("Model Performance Comparison")
 
-                actual_positive = (
-                    group_data["Actual"] == ">50K"
-                )
+    st.dataframe(comparison_df)
 
-                predicted_positive = (
-                    group_data["Predicted"] == ">50K"
-                )
+    st.subheader("Accuracy Comparison")
 
-                actual_negative = ~actual_positive
+    st.bar_chart(
+        comparison_df.set_index("Model")[["Accuracy (%)"]]
+    )
 
-                predicted_negative = ~predicted_positive
+    st.subheader("F1 Score Comparison")
 
-                # Demographic parity
+    st.bar_chart(
+        comparison_df.set_index("Model")[["F1 Score (%)"]]
+    )
 
-                positive_prediction_rate = (
-                    predicted_positive.mean() * 100
-                )
 
-                # True Positive Rate
+    # ==================================================
+    # 10. GENDER FAIRNESS COMPARISON
+    # ==================================================
 
-                if actual_positive.sum() > 0:
+    st.header("10. Gender Fairness Comparison Across Models")
 
-                    tpr = (
-                        (
-                            actual_positive
-                            & predicted_positive
-                        ).sum()
-                        / actual_positive.sum()
-                    ) * 100
+    gender_results = []
 
-                else:
-                    tpr = np.nan
+    for model_name, predictions in model_predictions_by_name.items():
 
-                # False Positive Rate
-
-                if actual_negative.sum() > 0:
-
-                    fpr = (
-                        (
-                            actual_negative
-                            & predicted_positive
-                        ).sum()
-                        / actual_negative.sum()
-                    ) * 100
-
-                else:
-                    fpr = np.nan
-
-                # False Negative Rate
-
-                if actual_positive.sum() > 0:
-
-                    fnr = (
-                        (
-                            actual_positive
-                            & predicted_negative
-                        ).sum()
-                        / actual_positive.sum()
-                    ) * 100
-
-                else:
-                    fnr = np.nan
-
-                fairness_results.append({
-
-                    "Model": model_name,
-
-                    "Group": group,
-
-                    "Records": len(group_data),
-
-                    "Positive Prediction Rate (%)":
-                        round(
-                            positive_prediction_rate, 2
-                        ),
-
-                    "TPR (%)":
-                        round(tpr, 2),
-
-                    "FPR (%)":
-                        round(fpr, 2),
-
-                    "FNR (%)":
-                        round(fnr, 2)
-
-                })
-
-            return pd.DataFrame(fairness_results)
-
-
-        # --------------------------------------------------
-        # 8. FAIRNESS ANALYSIS
-        # --------------------------------------------------
-
-        st.header("8. Fairness Analysis")
-
-        st.write(
-            "Evaluate Random Forest predictions "
-            "across demographic groups."
-        )
-
-
-        # Gender fairness
-
-        st.subheader("Gender Fairness Evaluation")
-
-        gender_fairness = calculate_fairness(
-            y_test,
-            predictions,
-            audit_test["sex"],
-            "Random Forest"
-        )
-
-        st.dataframe(
-            gender_fairness,
-            use_container_width=True
-        )
-
-        st.bar_chart(
-            gender_fairness.set_index("Group")[
-                "Positive Prediction Rate (%)"
-            ]
-        )
-
-
-        # Race fairness
-
-        st.subheader("Race Fairness Evaluation")
-
-        race_fairness = calculate_fairness(
-            y_test,
-            predictions,
-            audit_test["race"],
-            "Random Forest"
-        )
-
-        st.dataframe(
-            race_fairness,
-            use_container_width=True
-        )
-
-        st.bar_chart(
-            race_fairness.set_index("Group")[
-                "Positive Prediction Rate (%)"
-            ]
-        )
-
-
-        # --------------------------------------------------
-        # 9. MULTIPLE MACHINE LEARNING MODEL COMPARISON
-        # --------------------------------------------------
-
-        st.header(
-            "9. Multiple Machine Learning Model Comparison"
-        )
-
-        st.write(
-            "Compare Random Forest, Logistic Regression "
-            "and Decision Tree using the same test dataset."
-        )
-
-
-        models = {
-
-            "Random Forest": model,
-
-            "Logistic Regression": Pipeline(
-                steps=[
-                    ("preprocessor", preprocessor),
-
-                    (
-                        "classifier",
-                        LogisticRegression(
-                            max_iter=1000,
-                            class_weight="balanced",
-                            random_state=42
-                        )
-                    )
-                ]
-            ),
-
-            "Decision Tree": Pipeline(
-                steps=[
-                    ("preprocessor", preprocessor),
-
-                    (
-                        "classifier",
-                        DecisionTreeClassifier(
-                            random_state=42,
-                            class_weight="balanced"
-                        )
-                    )
-                ]
-            )
-
-        }
-
-
-        comparison_results = []
-
-        model_predictions_by_name = {}
-
-
-        with st.spinner(
-            "Training and comparing all three models..."
-        ):
-
-            for model_name, current_model in models.items():
-
-                if model_name != "Random Forest":
-
-                    current_model.fit(
-                        X_train,
-                        y_train
-                    )
-
-                model_predictions = current_model.predict(
-                    X_test
-                )
-
-                # Store predictions for fairness evaluation
-
-                model_predictions_by_name[
-                    model_name
-                ] = model_predictions
-
-
-                comparison_results.append({
-
-                    "Model": model_name,
-
-                    "Accuracy (%)": round(
-                        accuracy_score(
-                            y_test,
-                            model_predictions
-                        ) * 100,
-                        2
-                    ),
-
-                    "Precision (%)": round(
-                        precision_score(
-                            y_test,
-                            model_predictions,
-                            pos_label=">50K",
-                            zero_division=0
-                        ) * 100,
-                        2
-                    ),
-
-                    "Recall (%)": round(
-                        recall_score(
-                            y_test,
-                            model_predictions,
-                            pos_label=">50K",
-                            zero_division=0
-                        ) * 100,
-                        2
-                    ),
-
-                    "F1 Score (%)": round(
-                        f1_score(
-                            y_test,
-                            model_predictions,
-                            pos_label=">50K",
-                            zero_division=0
-                        ) * 100,
-                        2
-                    )
-
-                })
-
-
-        comparison_df = pd.DataFrame(
-            comparison_results
-        )
-
-
-        # Performance table
-
-        st.subheader("Model Performance Comparison")
-
-        st.dataframe(
-            comparison_df,
-            use_container_width=True
-        )
-
-
-        # Accuracy chart
-
-        st.subheader("Accuracy Comparison")
-
-        st.bar_chart(
-            comparison_df.set_index("Model")[
-                "Accuracy (%)"
-            ]
-        )
-
-
-        # F1 chart
-
-        st.subheader("F1 Score Comparison")
-
-        st.bar_chart(
-            comparison_df.set_index("Model")[
-                "F1 Score (%)"
-            ]
-        )
-
-
-        # --------------------------------------------------
-        # 10. GENDER FAIRNESS COMPARISON
-        # --------------------------------------------------
-
-        st.header(
-            "10. Gender Fairness Comparison Across Models"
-        )
-
-        st.write(
-            "Compare gender-wise prediction fairness "
-            "across all three machine learning models."
-        )
-
-
-        all_gender_results = []
-
-        for model_name, model_predictions in (
-            model_predictions_by_name.items()
-        ):
-
-            gender_results = calculate_fairness(
+        gender_results.append(
+            calculate_fairness(
                 y_test,
-                model_predictions,
+                predictions,
                 audit_test["sex"],
                 model_name
             )
-
-            all_gender_results.append(
-                gender_results
-            )
-
-
-        gender_comparison_df = pd.concat(
-            all_gender_results,
-            ignore_index=True
         )
 
+    gender_comparison_df = pd.concat(
+        gender_results,
+        ignore_index=True
+    )
 
-        st.subheader("Gender-wise Fairness Table")
+    st.subheader("Gender-wise Fairness Table")
 
-        st.dataframe(
-            gender_comparison_df,
-            use_container_width=True
-        )
+    st.dataframe(gender_comparison_df)
 
+    st.subheader("Gender-wise Positive Prediction Rate")
 
-        st.subheader(
-            "Gender-wise Positive Prediction Rate"
-        )
-
-        gender_chart = gender_comparison_df.pivot(
+    st.bar_chart(
+        gender_comparison_df.pivot(
             index="Group",
             columns="Model",
             values="Positive Prediction Rate (%)"
         )
+    )
 
-        st.bar_chart(gender_chart)
+    st.subheader("Gender-wise True Positive Rate")
 
-
-        st.subheader("Gender-wise True Positive Rate")
-
-        gender_tpr_chart = gender_comparison_df.pivot(
+    st.bar_chart(
+        gender_comparison_df.pivot(
             index="Group",
             columns="Model",
             values="TPR (%)"
         )
+    )
 
-        st.bar_chart(gender_tpr_chart)
+    st.subheader("Gender-wise False Positive Rate")
 
-
-        st.subheader("Gender-wise False Positive Rate")
-
-        gender_fpr_chart = gender_comparison_df.pivot(
+    st.bar_chart(
+        gender_comparison_df.pivot(
             index="Group",
             columns="Model",
             values="FPR (%)"
         )
-
-        st.bar_chart(gender_fpr_chart)
-
-
-        # --------------------------------------------------
-        # 11. RACE FAIRNESS COMPARISON
-        # --------------------------------------------------
-
-        st.header(
-            "11. Race Fairness Comparison Across Models"
-        )
-
-        st.write(
-            "Compare race-wise prediction fairness "
-            "across all three machine learning models."
-        )
+    )
 
 
-        all_race_results = []
+    # ==================================================
+    # 11. RACE FAIRNESS COMPARISON
+    # ==================================================
 
-        for model_name, model_predictions in (
-            model_predictions_by_name.items()
-        ):
+    st.header("11. Race Fairness Comparison Across Models")
 
-            race_results = calculate_fairness(
+    race_results = []
+
+    for model_name, predictions in model_predictions_by_name.items():
+
+        race_results.append(
+            calculate_fairness(
                 y_test,
-                model_predictions,
+                predictions,
                 audit_test["race"],
                 model_name
             )
-
-            all_race_results.append(
-                race_results
-            )
-
-
-        race_comparison_df = pd.concat(
-            all_race_results,
-            ignore_index=True
         )
 
+    race_comparison_df = pd.concat(
+        race_results,
+        ignore_index=True
+    )
 
-        st.subheader("Race-wise Fairness Table")
+    st.subheader("Race-wise Fairness Table")
 
-        st.dataframe(
-            race_comparison_df,
-            use_container_width=True
-        )
+    st.dataframe(race_comparison_df)
 
+    st.subheader("Race-wise Positive Prediction Rate")
 
-        st.subheader(
-            "Race-wise Positive Prediction Rate"
-        )
-
-        race_chart = race_comparison_df.pivot(
+    st.bar_chart(
+        race_comparison_df.pivot(
             index="Group",
             columns="Model",
             values="Positive Prediction Rate (%)"
         )
+    )
 
-        st.bar_chart(race_chart)
+    st.subheader("Race-wise True Positive Rate")
 
-
-        st.subheader("Race-wise True Positive Rate")
-
-        race_tpr_chart = race_comparison_df.pivot(
+    st.bar_chart(
+        race_comparison_df.pivot(
             index="Group",
             columns="Model",
             values="TPR (%)"
         )
+    )
 
-        st.bar_chart(race_tpr_chart)
+    st.subheader("Race-wise False Positive Rate")
 
-
-        st.subheader("Race-wise False Positive Rate")
-
-        race_fpr_chart = race_comparison_df.pivot(
+    st.bar_chart(
+        race_comparison_df.pivot(
             index="Group",
             columns="Model",
             values="FPR (%)"
         )
-
-        st.bar_chart(race_fpr_chart)
-
-
-        # --------------------------------------------------
-        # 12. FAIRNESS DISPARITY COMPARISON
-        # --------------------------------------------------
-
-        st.header(
-            "12. Fairness Disparity Comparison"
-        )
-
-        st.write(
-            "Measure the difference between the highest "
-            "and lowest demographic group rates."
-        )
+    )
 
 
-        def calculate_disparity(
-            fairness_dataframe,
-            attribute_name
-        ):
+    # ==================================================
+    # 12. FAIRNESS DISPARITY COMPARISON
+    # ==================================================
 
-            disparity_results = []
+    st.header("12. Fairness Disparity Comparison")
 
-            metrics = [
-                "Positive Prediction Rate (%)",
-                "TPR (%)",
-                "FPR (%)",
-                "FNR (%)"
-            ]
+    gender_disparity = calculate_disparity(
+        gender_comparison_df
+    )
 
-            for model_name in fairness_dataframe["Model"].unique():
+    race_disparity = calculate_disparity(
+        race_comparison_df
+    )
 
-                model_data = fairness_dataframe[
-                    fairness_dataframe["Model"] == model_name
-                ]
+    st.subheader("Gender Fairness Disparity")
 
-                result = {
-                    "Model": model_name
-                }
+    st.dataframe(gender_disparity)
 
-                for metric in metrics:
+    st.subheader("Race Fairness Disparity")
 
-                    values = model_data[metric].dropna()
+    st.dataframe(race_disparity)
 
-                    if len(values) >= 2:
+    st.subheader("Gender Disparity Comparison Chart")
 
-                        disparity = (
-                            values.max() - values.min()
-                        )
+    st.bar_chart(
+        gender_disparity.set_index("Model")
+    )
 
-                        result[
-                            metric + " Disparity"
-                        ] = round(disparity, 2)
+    st.subheader("Race Disparity Comparison Chart")
 
-                    else:
-
-                        result[
-                            metric + " Disparity"
-                        ] = np.nan
-
-                disparity_results.append(result)
-
-            return pd.DataFrame(disparity_results)
+    st.bar_chart(
+        race_disparity.set_index("Model")
+    )
 
 
-        # Gender disparity
+    # ==================================================
+    # 13. UNDERSTANDING FAIRNESS METRICS
+    # ==================================================
 
-        st.subheader("Gender Fairness Disparity")
+    st.header("13. Understanding Fairness Metrics")
 
-        gender_disparity = calculate_disparity(
-            gender_comparison_df,
-            "Gender"
-        )
+    st.markdown("""
+    **Demographic Parity**
 
-        st.dataframe(
-            gender_disparity,
-            use_container_width=True
-        )
+    Compares positive prediction rates across demographic groups.
 
+    **True Positive Rate (TPR)**
 
-        # Race disparity
+    Percentage of actual high-income records correctly predicted as high income.
 
-        st.subheader("Race Fairness Disparity")
+    **False Positive Rate (FPR)**
 
-        race_disparity = calculate_disparity(
-            race_comparison_df,
-            "Race"
-        )
+    Percentage of actual low-income records incorrectly predicted as high income.
 
-        st.dataframe(
-            race_disparity,
-            use_container_width=True
-        )
+    **False Negative Rate (FNR)**
 
+    Percentage of actual high-income records incorrectly predicted as low income.
 
-        st.subheader("Gender Disparity Comparison Chart")
+    **Fairness Disparity**
 
-        st.bar_chart(
-            gender_disparity.set_index("Model")
-        )
+    Difference between the highest and lowest group metric values.
+    """)
 
-
-        st.subheader("Race Disparity Comparison Chart")
-
-        st.bar_chart(
-            race_disparity.set_index("Model")
-        )
+    st.warning(
+        "Fairness metrics identify statistical disparities. "
+        "They do not independently establish discrimination. "
+        "Removing protected attributes from model inputs does not guarantee "
+        "fairness because other features may act as proxies. "
+        "Different fairness metrics can also conflict."
+    )
 
 
-        # --------------------------------------------------
-        # 13. FAIRNESS EXPLANATION
-        # --------------------------------------------------
+    # ==================================================
+    # 14. EXPLAINABLE AI
+    # ==================================================
 
-        st.header("13. Understanding Fairness Metrics")
+    st.header("14. Explainable AI - Feature Importance")
 
-        st.markdown(
-            """
-            **Demographic Parity**
+    rf_classifier = random_forest.named_steps["classifier"]
 
-            Measures whether different demographic groups
-            receive positive predictions at similar rates.
+    fitted_preprocessor = random_forest.named_steps["preprocessor"]
 
-            **True Positive Rate (TPR)**
+    feature_names = fitted_preprocessor.get_feature_names_out()
 
-            Measures the percentage of actual high-income
-            individuals correctly predicted as high-income.
+    importance_values = rf_classifier.feature_importances_
 
-            **False Positive Rate (FPR)**
-
-            Measures the percentage of actual low-income
-            individuals incorrectly predicted as high-income.
-
-            **False Negative Rate (FNR)**
-
-            Measures the percentage of actual high-income
-            individuals incorrectly predicted as low-income.
-
-            **Fairness Disparity**
-
-            Measures the difference between the highest
-            and lowest group metric values.
-            """
-        )
-
-
-        st.warning(
-            "Fairness metrics identify statistical disparities. "
-            "They do not independently establish discrimination. "
-            "Removing protected attributes from model inputs "
-            "also does not guarantee fairness because other "
-            "features may act as proxies."
-        )
-
-
-        st.success(
-            "Algorithmic Bias Observatory analysis completed!"
-        )
-        # ==========================================================
-# SECTION 14: EXPLAINABLE AI - FEATURE IMPORTANCE
-# ==========================================================
-
-st.header("14. Explainable AI - Feature Importance")
-
-st.write(
-    "This section explains which features influence "
-    "the Random Forest model's predictions."
-)
-
-try:
-    # Get the trained Random Forest model
-    trained_model = rf_model.named_steps["classifier"]
-
-    # Get transformed feature names
-    preprocessor = rf_model.named_steps["preprocessor"]
-    feature_names = preprocessor.get_feature_names_out()
-
-    # Get feature importance values
-    importance_values = trained_model.feature_importances_
-
-    # Create DataFrame
     feature_importance_df = pd.DataFrame({
-        "Feature": feature_names,
-        "Importance": importance_values
-    })
 
-    # Sort by importance
-    feature_importance_df = feature_importance_df.sort_values(
-        by="Importance",
+        "Feature": feature_names,
+
+        "Importance (%)": importance_values * 100
+
+    }).sort_values(
+        "Importance (%)",
         ascending=False
     )
 
+    feature_importance_df["Importance (%)"] = (
+        feature_importance_df["Importance (%)"].round(2)
+    )
+
     st.subheader("Feature Importance Table")
-    st.dataframe(feature_importance_df, use_container_width=True)
+
+    st.dataframe(
+        feature_importance_df,
+        use_container_width=True
+    )
 
     st.subheader("Top 10 Important Features")
 
-    top_features = feature_importance_df.head(10)
-
     st.bar_chart(
-        top_features.set_index("Feature")["Importance"]
+        feature_importance_df.head(10).set_index("Feature")[
+            ["Importance (%)"]
+        ]
     )
 
     st.info(
-        "Feature importance shows how much a feature contributes "
-        "to the model's predictions. It does not explain whether "
-        "a feature causes an outcome or whether the model is fair."
+        "Feature importance shows how the Random Forest uses features. "
+        "It does not prove causation or explain individual predictions."
     )
 
-except Exception as e:
-    st.error(f"Feature importance could not be calculated: {e}")
 
-    except Exception as e:
+    # ==================================================
+    # 15. PDF FAIRNESS AUDIT REPORT
+    # ==================================================
 
-        st.error(
-            f"Unable to analyse the dataset: {e}"
-        )
+    st.header("15. Downloadable PDF Fairness Audit Report")
 
-
-else:
-
-    st.info(
-        "Please upload your adult.data file "
-        "to begin the analysis."
+    pdf_data = generate_pdf_report(
+        comparison_df,
+        gender_comparison_df,
+        race_comparison_df,
+        gender_disparity,
+        race_disparity,
+        feature_importance_df.head(20)
     )
+
+    st.download_button(
+        label="Download PDF Fairness Audit Report",
+        data=pdf_data,
+        file_name="algorithmic_bias_fairness_audit.pdf",
+        mime="application/pdf"
+    )
+
+    st.success(
+        "Algorithmic Bias Observatory analysis completed successfully!"
+    )
+
+
+except Exception as error:
+
+    st.error("Unable to analyse the dataset.")
+
+    st.exception(error)
