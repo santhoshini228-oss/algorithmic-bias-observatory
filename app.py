@@ -1,20 +1,25 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
+
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
 from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
     recall_score,
     f1_score,
-    confusion_matrix
+    confusion_matrix,
+    classification_report
 )
+
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Algorithmic Bias Observatory",
@@ -23,7 +28,15 @@ st.set_page_config(
 )
 
 st.title("⚖️ Algorithmic Bias Observatory")
-st.write("An AI-powered platform to analyse fairness and detect bias in machine learning models.")
+
+st.write(
+    "An AI-powered platform to analyse fairness "
+    "and detect bias in machine learning models."
+)
+
+# --------------------------------------------------
+# 1. DATASET UPLOAD
+# --------------------------------------------------
 
 st.header("1. Upload your Adult Census Income Dataset")
 
@@ -43,29 +56,70 @@ if uploaded_file is not None:
     ]
 
     try:
+
         df = pd.read_csv(
             uploaded_file,
             names=columns,
             skipinitialspace=True,
-            na_values="?"
+            na_values="?",
+            comment="|"
         )
 
+        # Clean dataset labels
+        df["income"] = (
+            df["income"]
+            .astype(str)
+            .str.strip()
+            .str.rstrip(".")
+        )
+
+        df = df[
+            df["income"].isin(["<=50K", ">50K"])
+        ].copy()
+
+        if df.empty:
+            st.error("No valid income records found.")
+            st.stop()
+
         st.success("Dataset loaded successfully!")
+
+        # --------------------------------------------------
+        # 2. DATASET OVERVIEW
+        # --------------------------------------------------
 
         st.header("2. Dataset Overview")
 
         col1, col2, col3 = st.columns(3)
+
         col1.metric("Total Records", len(df))
+
         col2.metric("Total Features", len(df.columns))
-        col3.metric("Missing Values", int(df.isnull().sum().sum()))
+
+        col3.metric(
+            "Missing Values",
+            int(df.isnull().sum().sum())
+        )
 
         st.subheader("Dataset Preview")
-        st.dataframe(df.head(10), use_container_width=True)
 
-        st.subheader("3. Income Distribution")
+        st.dataframe(
+            df.head(10),
+            use_container_width=True
+        )
+
+        # --------------------------------------------------
+        # 3. INCOME DISTRIBUTION
+        # --------------------------------------------------
+
+        st.header("3. Income Distribution")
 
         income_counts = df["income"].value_counts()
+
         st.bar_chart(income_counts)
+
+        # --------------------------------------------------
+        # 4. GENDER FAIRNESS ANALYSIS
+        # --------------------------------------------------
 
         st.header("4. Gender Fairness Analysis")
 
@@ -76,9 +130,17 @@ if uploaded_file is not None:
         ) * 100
 
         st.write("Income distribution by gender (%)")
-        st.dataframe(gender_income)
+
+        st.dataframe(
+            gender_income.round(2),
+            use_container_width=True
+        )
 
         st.bar_chart(gender_income)
+
+        # --------------------------------------------------
+        # 5. RACE FAIRNESS ANALYSIS
+        # --------------------------------------------------
 
         st.header("5. Race Fairness Analysis")
 
@@ -89,40 +151,71 @@ if uploaded_file is not None:
         ) * 100
 
         st.write("Income distribution by race (%)")
-        st.dataframe(race_income)
+
+        st.dataframe(
+            race_income.round(2),
+            use_container_width=True
+        )
 
         st.bar_chart(race_income)
+
+        # --------------------------------------------------
+        # 6. FAIRNESS OBSERVATION
+        # --------------------------------------------------
 
         st.header("6. Fairness Observation")
 
         if ">50K" in gender_income.columns:
+
             rates = gender_income[">50K"].dropna()
 
             if len(rates) >= 2:
+
                 difference = rates.max() - rates.min()
 
                 st.metric(
-                    "Gender income-rate difference",
+                    "Gender Income-Rate Difference",
                     f"{difference:.2f}%"
                 )
 
                 st.info(
-                    "This measures differences in observed income "
-                    "labels, not proven algorithmic discrimination."
+                    "This measures differences in observed "
+                    "income labels, not proven algorithmic "
+                    "discrimination."
                 )
-                st.header("7. Machine Learning Model")
 
-        st.write("Training a Random Forest model to predict income.")
+        if ">50K" in race_income.columns:
 
-        ml_df = df.dropna(subset=["income"]).copy()
+            race_rates = race_income[">50K"].dropna()
 
-        for col in ml_df.select_dtypes(include="object").columns:
-            ml_df[col] = ml_df[col].str.strip()
+            if len(race_rates) >= 2:
 
-        X = ml_df.drop(columns=["income"])
-        y = ml_df["income"]
+                race_difference = (
+                    race_rates.max() - race_rates.min()
+                )
 
-        numeric_features = X.select_dtypes(
+                st.metric(
+                    "Race Income-Rate Difference",
+                    f"{race_difference:.2f}%"
+                )
+
+        # --------------------------------------------------
+        # 7. MACHINE LEARNING MODEL
+        # --------------------------------------------------
+
+        st.header("7. Machine Learning Model")
+
+        st.write(
+            "Training a Random Forest model to predict income."
+        )
+
+        # Prepare features and target
+
+        X = df.drop(columns=["income"])
+
+        y = df["income"]
+
+        numerical_features = X.select_dtypes(
             include=["int64", "float64"]
         ).columns.tolist()
 
@@ -130,85 +223,188 @@ if uploaded_file is not None:
             include=["object"]
         ).columns.tolist()
 
-        numeric_transformer = Pipeline(steps=[
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler())
-        ])
+        # Numerical preprocessing
 
-        categorical_transformer = Pipeline(steps=[
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            ("encoder", OneHotEncoder(handle_unknown="ignore"))
-        ])
+        numerical_transformer = Pipeline(
+            steps=[
+                (
+                    "imputer",
+                    SimpleImputer(strategy="median")
+                )
+            ]
+        )
 
-        preprocessor = ColumnTransformer(transformers=[
-            ("num", numeric_transformer, numeric_features),
-            ("cat", categorical_transformer, categorical_features)
-        ])
+        # Categorical preprocessing
 
-        model = Pipeline(steps=[
-            ("preprocessor", preprocessor),
-            ("classifier", RandomForestClassifier(
-                n_estimators=100,
-                random_state=42,
-                class_weight="balanced"
-            ))
-        ])
+        categorical_transformer = Pipeline(
+            steps=[
+                (
+                    "imputer",
+                    SimpleImputer(strategy="most_frequent")
+                ),
+                (
+                    "encoder",
+                    OneHotEncoder(handle_unknown="ignore")
+                )
+            ]
+        )
+
+        # Combine preprocessing
+
+        preprocessor = ColumnTransformer(
+            transformers=[
+                (
+                    "num",
+                    numerical_transformer,
+                    numerical_features
+                ),
+                (
+                    "cat",
+                    categorical_transformer,
+                    categorical_features
+                )
+            ]
+        )
+
+        # Random Forest model
+
+        model = Pipeline(
+            steps=[
+                ("preprocessor", preprocessor),
+                (
+                    "classifier",
+                    RandomForestClassifier(
+                        n_estimators=100,
+                        random_state=42,
+                        class_weight="balanced"
+                    )
+                )
+            ]
+        )
+
+        # Split dataset
 
         X_train, X_test, y_train, y_test = train_test_split(
-            X, y,
+            X,
+            y,
             test_size=0.2,
             random_state=42,
             stratify=y
         )
 
-        model.fit(X_train, y_train)
+        # Train model
 
-        predictions = model.predict(X_test)
+        with st.spinner("Training machine learning model..."):
+
+            model.fit(X_train, y_train)
+
+            predictions = model.predict(X_test)
+
+        # --------------------------------------------------
+        # MODEL PERFORMANCE
+        # --------------------------------------------------
 
         accuracy = accuracy_score(y_test, predictions)
 
         precision = precision_score(
-        y_test, predictions,
-        pos_label=">50K",
-        zero_division=0
+            y_test,
+            predictions,
+            pos_label=">50K",
+            zero_division=0
         )
 
-        recall=recall_score(
-        y_test,predictions,
-        pos_label=">50k",
-        zero_division=0
+        recall = recall_score(
+            y_test,
+            predictions,
+            pos_label=">50K",
+            zero_division=0
         )
 
-       f1 = f1_score(
-       y_test, predictions,
-       pos_label=">50K",
-       zero_division=0
-       )
+        f1 = f1_score(
+            y_test,
+            predictions,
+            pos_label=">50K",
+            zero_division=0
+        )
 
         st.subheader("Model Performance")
 
         col1, col2, col3, col4 = st.columns(4)
 
-        col1.metric("Accuracy", f"{accuracy * 100:.2f}%")
-        col2.metric("Precision", f"{precision * 100:.2f}%")
-        col3.metric("Recall", f"{recall * 100:.2f}%")
-        col4.metric("F1 Score", f"{f1 * 100:.2f}%")
+        col1.metric(
+            "Accuracy",
+            f"{accuracy * 100:.2f}%"
+        )
+
+        col2.metric(
+            "Precision",
+            f"{precision * 100:.2f}%"
+        )
+
+        col3.metric(
+            "Recall",
+            f"{recall * 100:.2f}%"
+        )
+
+        col4.metric(
+            "F1 Score",
+            f"{f1 * 100:.2f}%"
+        )
+
+        # --------------------------------------------------
+        # CONFUSION MATRIX
+        # --------------------------------------------------
 
         st.subheader("Confusion Matrix")
 
-        cm = confusion_matrix(y_test, predictions)
-
-        st.dataframe(
-            pd.DataFrame(
-                cm,
-                index=["Actual <=50K", "Actual >50K"],
-                columns=["Predicted <=50K", "Predicted >50K"]
-            )
+        cm = confusion_matrix(
+            y_test,
+            predictions,
+            labels=["<=50K", ">50K"]
         )
 
-        st.success("Model evaluation completed!")
+        confusion_df = pd.DataFrame(
+            cm,
+            index=["Actual <=50K", "Actual >50K"],
+            columns=["Predicted <=50K", "Predicted >50K"]
+        )
+
+        st.dataframe(
+            confusion_df,
+            use_container_width=True
+        )
+
+        # --------------------------------------------------
+        # CLASSIFICATION REPORT
+        # --------------------------------------------------
+
+        st.subheader("Classification Report")
+
+        report = classification_report(
+            y_test,
+            predictions,
+            zero_division=0,
+            output_dict=True
+        )
+
+        st.dataframe(
+            pd.DataFrame(report).transpose().round(3),
+            use_container_width=True
+        )
+
+        st.success(
+            "Machine Learning Model trained successfully!"
+        )
+
     except Exception as e:
-        st.error(f"Unable to analyse the dataset: {e}")
+
+        st.error(
+            f"Unable to analyse the dataset: {e}"
+        )
 
 else:
-    st.info("Please upload your adult.data file to begin the analysis.")
+
+    st.info(
+        "Please upload your adult.data file "
+        "to begin the analysis."
+    )
