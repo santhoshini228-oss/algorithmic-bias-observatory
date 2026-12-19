@@ -8,6 +8,9 @@ from sklearn.preprocessing import OneHotEncoder
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.base import clone
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
@@ -448,6 +451,98 @@ if uploaded_file is not None:
             race_results.set_index("Group")[
                 "Positive Prediction Rate (%)"
             ]
+        )
+        # --------------------------------------------------
+        # 9. MULTIPLE MACHINE LEARNING MODEL COMPARISON
+        # --------------------------------------------------
+
+        st.header("9. Machine Learning Model Comparison")
+
+        st.write(
+            "Compare Random Forest, Logistic Regression "
+            "and Decision Tree performance."
+        )
+
+        models = {
+            "Random Forest": model,
+            "Logistic Regression": Pipeline(steps=[
+                ("preprocessor", preprocessor),
+                ("classifier", LogisticRegression(
+                    max_iter=1000,
+                    class_weight="balanced",
+                    random_state=42
+                ))
+            ]),
+            "Decision Tree": Pipeline(steps=[
+                ("preprocessor", preprocessor),
+                ("classifier", DecisionTreeClassifier(
+                    random_state=42,
+                    class_weight="balanced"
+                ))
+            ])
+        }
+
+        comparison_results = []
+
+        for model_name, current_model in models.items():
+
+            if model_name != "Random Forest":
+                current_model.fit(X_train, y_train)
+
+            model_predictions = current_model.predict(X_test)
+
+            comparison_results.append({
+                "Model": model_name,
+                "Accuracy (%)": round(
+                    accuracy_score(
+                        y_test, model_predictions
+                    ) * 100, 2
+                ),
+                "Precision (%)": round(
+                    precision_score(
+                        y_test,
+                        model_predictions,
+                        pos_label=">50K",
+                        zero_division=0
+                    ) * 100, 2
+                ),
+                "Recall (%)": round(
+                    recall_score(
+                        y_test,
+                        model_predictions,
+                        pos_label=">50K",
+                        zero_division=0
+                    ) * 100, 2
+                ),
+                "F1 Score (%)": round(
+                    f1_score(
+                        y_test,
+                        model_predictions,
+                        pos_label=">50K",
+                        zero_division=0
+                    ) * 100, 2
+                )
+            })
+
+        comparison_df = pd.DataFrame(comparison_results)
+
+        st.subheader("Model Performance Comparison")
+
+        st.dataframe(
+            comparison_df,
+            use_container_width=True
+        )
+
+        st.subheader("Accuracy Comparison")
+
+        st.bar_chart(
+            comparison_df.set_index("Model")["Accuracy (%)"]
+        )
+
+        st.subheader("F1 Score Comparison")
+
+        st.bar_chart(
+            comparison_df.set_index("Model")["F1 Score (%)"]
         )
         st.success(
             "Machine Learning Model trained successfully!"
