@@ -35,6 +35,135 @@ st.set_page_config(
     page_icon="⚖️",
     layout="wide"
 )
+# ==========================================
+# PREMIUM AI DASHBOARD DESIGN
+# ==========================================
+
+st.markdown("""
+<style>
+
+/* Main application background */
+.stApp {
+    background: linear-gradient(135deg, #0B1120, #111C30, #17243A);
+    color: #E5EDF7;
+}
+
+/* Main content area */
+.block-container {
+    padding-top: 2.5rem;
+    padding-bottom: 3rem;
+    max-width: 1500px;
+}
+
+/* Main headings */
+h1 {
+    color: #F8FAFC !important;
+    font-weight: 800 !important;
+    letter-spacing: -1px;
+}
+
+h2, h3 {
+    color: #67E8D0 !important;
+    font-weight: 700 !important;
+}
+
+/* Sidebar */
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #101B2D, #17263C);
+    border-right: 1px solid #263B55;
+}
+
+[data-testid="stSidebar"] * {
+    color: #E5EDF7;
+}
+
+/* Metric cards */
+[data-testid="stMetric"] {
+    background: linear-gradient(145deg, #1B2A40, #233650);
+    border: 1px solid #344B67;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.18);
+}
+
+[data-testid="stMetricLabel"] {
+    color: #A8BCD2 !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #67E8D0 !important;
+    font-weight: 800 !important;
+}
+
+/* Buttons */
+.stButton button,
+.stDownloadButton button {
+    background: linear-gradient(90deg, #0D9488, #6366F1);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-weight: 650;
+    transition: 0.2s ease;
+}
+
+.stButton button:hover,
+.stDownloadButton button:hover {
+    background: linear-gradient(90deg, #14B8A6, #818CF8);
+    color: white;
+    border: none;
+    transform: translateY(-2px);
+}
+
+/* File uploader */
+[data-testid="stFileUploader"] {
+    background: #17263C;
+    border: 1px dashed #4FD1C5;
+    border-radius: 14px;
+    padding: 18px;
+}
+
+/* Tables */
+[data-testid="stDataFrame"] {
+    border: 1px solid #344B67;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+/* Tabs */
+.stTabs [data-baseweb="tab"] {
+    color: #A8BCD2;
+    font-weight: 600;
+}
+
+.stTabs [aria-selected="true"] {
+    color: #67E8D0 !important;
+}
+
+/* Alerts */
+[data-testid="stAlert"] {
+    border-radius: 12px;
+    border: 1px solid #344B67;
+}
+
+/* Section separators */
+hr {
+    border-color: #344B67;
+}
+
+/* Download button */
+.stDownloadButton button {
+    width: 100%;
+    min-height: 45px;
+}
+
+/* Text */
+p, label {
+    color: #D3DEEB;
+}
+
+</style>
+""", unsafe_allow_html=True)
 
 st.title("⚖️ Algorithmic Bias Observatory")
 
